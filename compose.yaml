@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:17
+    container_name: delayedpay-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-delayedpay}
+      POSTGRES_USER: ${POSTGRES_USER:-delayedpay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-delayedpay}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-delayedpay} -d ${POSTGRES_DB:-delayedpay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: delayedpay-app
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-delayedpay}
+      DB_USERNAME: ${POSTGRES_USER:-delayedpay}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-delayedpay}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
