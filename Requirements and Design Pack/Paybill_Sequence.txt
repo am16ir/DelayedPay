@@ -1,0 +1,125 @@
+@startuml PayLink_PayBill
+title PayLink - Pay a Bill
+hide footbox
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam ParticipantPadding 6
+skinparam sequenceMessageAlign left
+
+actor customer
+actor shopAgent
+participant paymentService
+participant billerCatalog
+participant billerAdapter
+participant externalBiller <<External>>
+participant feeService
+participant fraudCheckChain
+participant walletService
+database ledgerRepository
+database auditLog
+participant notificationService
+
+note over customer, shopAgent : Payer financialAccount: customer wallet (app) or shopAgent posTerminal (walk-in pays cash)\nReplies go back to the initiator
+
+== 1. Bill inquiry, fee and total ==
+customer -> paymentService : inquireBill(billerCode, billRef)
+shopAgent -> paymentService : same call (terminal)
+paymentService -> billerCatalog : getBiller(billerCode)
+billerCatalog --> paymentService : biller config + billerAdapter
+paymentService -> billerAdapter : inquire(billRef)
+billerAdapter -> externalBiller : bill inquiry
+externalBiller --> billerAdapter : bill details
+billerAdapter --> paymentService : bill details
+break Bill not found or biller unavailable
+  paymentService --> customer : inquiry error (no billPayment created)
+end
+paymentService -> feeService : calculateFee(billerCode, amount, today)
+feeService --> paymentService : feeAmount (config-driven, 0.00 in promo); totalAmount = principalAmount + feeAmount
+paymentService --> customer : bill + feeAmount + totalAmount (agent collects total in cash)
+
+== 2. Submit payment ==
+customer -> paymentService : payBill(billRef, amount, idempotencyKey)
+shopAgent -> paymentService : same + customerPhone
+break Duplicate idempotencyKey
+  paymentService --> customer : original result (no new charge, not a new attempt)
+end
+paymentService -> paymentService : create billPayment: INITIATED (feeAmount, totalAmount, paymentReference)
+
+== 3. Fraud and limit checks ==
+paymentService -> fraudCheckChain : runChecks(payerUser, financialAccount, amount, idempotencyKey)
+fraudCheckChain -> fraudCheckChain : accountStatusCheck, velocityCheck, singleLimitCheck, dailyLimitCheck, fraudRulesCheck
+fraudCheckChain --> paymentService : PASS or REJECT(reasonCode)
+break A check failed
+  paymentService -> paymentService : INITIATED -> REJECTED (terminal, zero funds held)
+  paymentService -> auditLog : record(actorId, component, BILL_PAYMENT, paymentReference, reasonCode, details)
+  paymentService --> customer : REJECTED(reasonCode)
+end
+
+== 4. Hold funds ==
+paymentService -> walletService : holdFunds(accountId, totalAmount, paymentReference) [account lock, available >= totalAmount]
+break Insufficient balance
+  walletService --> paymentService : INSUFFICIENT_BALANCE -> REJECTED (no paymentHold created)
+  paymentService --> customer : REJECTED(INSUFFICIENT_BALANCE)
+end
+group Atomic hold transaction
+  walletService -> walletService : create paymentHold (status = ACTIVE, amount = totalAmount)
+  walletService -> auditLog : record(actorId, component, PAYMENT_HOLD, holdId, FUNDS_HELD, details)
+end
+walletService --> paymentService : paymentHold (holdId) [INITIATED -> FUNDS_HELD]
+
+== 5. Send to biller ==
+paymentService -> billerAdapter : submit(billPayment) [FUNDS_HELD -> SENT_TO_BILLER, 10 s timer]
+billerAdapter -> externalBiller : payment request
+note over billerAdapter, externalBiller
+  ElectroCo: immediate | AquaCo: SOAP, 2-4 s, rejects amount > bill
+  TopUpNet: "accepted", callback later (duplicates ignored)
+  NetCo (optional): daily CSV, result next morning
+end note
+
+== 6. Outcome ==
+alt Biller confirms (reply, TopUpNet callback or NetCo file)
+  externalBiller --> billerAdapter : success(billerReference)
+  billerAdapter --> paymentService : confirmed (SENT_TO_BILLER -> COMPLETED)
+  group Atomic completion transaction
+    paymentService -> walletService : captureHold(holdId, principalAmount, feeAmount)
+    walletService -> walletService : paymentHold: ACTIVE -> CAPTURED
+    walletService -> ledgerRepository : append(BILL_PAYMENT [DEBIT], SERVICE_FEE [DEBIT])
+    opt Initiated by shopAgent and feeAmount > 0
+      paymentService -> feeService : calculateCommission(feeAmount)
+      feeService --> paymentService : 40% of feeAmount (half-up, 2 decimals)
+      paymentService -> walletService : creditCommission(terminalId, commission, paymentReference)
+      walletService -> ledgerRepository : append(AGENT_COMMISSION [CREDIT])
+    end
+    walletService -> auditLog : record(actorId, component, targetType, targetId, reasonCode, details)
+  end
+  paymentService -> notificationService : notifyCustomer(phone, COMPLETED) [SMS + push, 3 retries then undelivered]
+  paymentService --> customer : COMPLETED + receipt
+else Biller refuses
+  externalBiller --> billerAdapter : refused(reason)
+  billerAdapter --> paymentService : refused (SENT_TO_BILLER -> FAILED)
+  ref over paymentService, auditLog
+    Refund Failed Payment (separate diagram): releaseHold(holdId, reason),
+    paymentHold: ACTIVE -> RELEASED, auditLog, FAILED -> REFUNDED, no commission
+  end ref
+  paymentService -> notificationService : notifyCustomer(phone, FAILED) [SMS + push, 3 retries then undelivered]
+  paymentService --> customer : FAILED, hold released
+else No answer within 10 seconds
+  paymentService -> paymentService : SENT_TO_BILLER -> UNKNOWN (never auto-refunded)
+  paymentService --> customer : Pending, being verified
+  loop Retry at 1, 5, 15 min, then nightly reconciliation
+    paymentService -> billerAdapter : checkStatus(paymentReference)
+    billerAdapter -> externalBiller : status query
+    externalBiller --> billerAdapter : confirmed / not received / unknown
+    billerAdapter --> paymentService : result
+  end
+  note over paymentService, billerAdapter
+    Confirmed: same as "Biller confirms" (commission credited then)
+    Never received: FAILED -> REFUNDED (see Refund Failed Payment)
+  end note
+end
+
+legend bottom
+  reasonCodes: ACCOUNT_BLOCKED, VELOCITY_LIMIT_EXCEEDED, BELOW_MIN_AMOUNT, SINGLE_LIMIT_EXCEEDED, DAILY_LIMIT_EXCEEDED, INSUFFICIENT_BALANCE
+  Limits (configurable): single 5-10,000 EGP; daily 5,000 basic / 30,000 verified & terminal; > 5 attempts in 60 s blocks 10 min
+end legend
+@enduml

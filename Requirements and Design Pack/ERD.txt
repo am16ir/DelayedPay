@@ -1,0 +1,177 @@
+erDiagram
+    USER {
+        UUID user_id PK
+        VARCHAR full_name
+        VARCHAR password_hash
+        BOOLEAN is_manually_blocked "Persistent manual block (US-21)"
+        TIMESTAMP velocity_blocked_until "Nullable; 10-min auto block in UTC (US-19)"
+        TIMESTAMP created_at "Stored in UTC (displayed in EET)"
+    }
+
+    CUSTOMER {
+        UUID user_id PK,FK
+        CHAR(11) mobile_number UK "11-digit Egyptian mobile"
+        CHAR(14) national_id UK "14-digit Egyptian National ID"
+        DATE date_of_birth "Enforces min age 16"
+        VARCHAR verification_tier "BASIC, VERIFIED"
+        DECIMAL(12,2) daily_bill_limit "5000.00 or 30000.00 EGP; evaluated per EET day"
+        TIMESTAMP verified_at "Nullable; permanent once approved (UTC)"
+    }
+
+    AGENT {
+        UUID user_id PK,FK
+        VARCHAR agent_code UK
+        VARCHAR business_name
+        BOOLEAN is_active
+        TIMESTAMP onboarded_at "Stored in UTC"
+    }
+
+    ADMIN {
+        UUID user_id PK,FK
+        VARCHAR employee_code UK
+        VARCHAR role_scope "KYC_REVIEWER, SUPPORT, SUPER_ADMIN"
+        TIMESTAMP appointed_at "Stored in UTC"
+    }
+
+    FINANCIAL_ACCOUNT {
+        UUID account_id PK
+        VARCHAR account_type "CUSTOMER_WALLET, POS_TERMINAL"
+        CHAR(3) currency "Fixed to EGP"
+        TIMESTAMP created_at "Stored in UTC"
+    }
+
+    WALLET {
+        UUID account_id PK,FK
+        UUID customer_id FK,UK "Enforces 1:1 customer-wallet"
+    }
+
+    POS_TERMINAL {
+        UUID account_id PK,FK
+        UUID agent_id FK "Operating shop agent"
+        VARCHAR serial_number UK
+        DECIMAL(12,2) daily_bill_limit "30000.00 EGP; evaluated per EET day"
+        BOOLEAN is_active
+        TIMESTAMP registered_at "Stored in UTC"
+    }
+
+    KYC_REQUEST {
+        UUID kyc_request_id PK
+        UUID customer_id FK
+        UUID reviewed_by_admin_id FK "Nullable until reviewed; != customer_id"
+        VARCHAR national_id_front_ref
+        VARCHAR national_id_back_ref
+        VARCHAR live_selfie_ref
+        VARCHAR status "PENDING_REVIEW, APPROVED, REJECTED"
+        VARCHAR rejection_reason "Mandatory when REJECTED"
+        TIMESTAMP submitted_at "Stored in UTC"
+        TIMESTAMP reviewed_at "Nullable; stored in UTC"
+    }
+
+    BILLER {
+        UUID biller_id PK
+        VARCHAR biller_code UK
+        VARCHAR name
+        VARCHAR utility_category "ELECTRICITY, WATER, GAS, TELECOM"
+        VARCHAR api_version "e.g., v1, v2"
+        VARCHAR fee_type "FLAT, PERCENTAGE_MIN, TIERED"
+        DECIMAL(12,4) fee_value "Exact decimal fee rule"
+        DECIMAL(6,4) agent_commission_rate "Default 0.4000 (40%)"
+        BOOLEAN is_promo_active "Only one biller active at a time"
+        TIMESTAMP promo_start_at "Nullable; UTC"
+        TIMESTAMP promo_end_at "Nullable; UTC"
+        BOOLEAN is_active
+        TIMESTAMP created_at "Stored in UTC"
+    }
+
+    TRANSACTION {
+        UUID transaction_id PK
+        UUID account_id FK "Source/target wallet or POS terminal"
+        VARCHAR idempotency_key UK "Composite UK (account_id, idempotency_key)"
+        VARCHAR transaction_type "TOP_UP, BILL_PAYMENT, REFUND"
+        DECIMAL(12,2) principal_amount "Exact 2-decimal EGP"
+        DECIMAL(12,2) fee_amount "Exact 2-decimal EGP (HALF_UP)"
+        DECIMAL(12,2) total_amount "principal_amount + fee_amount"
+        VARCHAR status "INITIATED, IN_PROGRESS, COMPLETED, FAILED, REJECTED, REFUNDED"
+        TIMESTAMP created_at "Stored in UTC"
+    }
+
+    TOP_UP {
+        UUID transaction_id PK,FK
+        VARCHAR channel "SIMULATED_CARD, AGENT_CASH"
+        UUID pos_terminal_id FK "Nullable; required for AGENT_CASH (US-05)"
+        CHAR(4) card_last4 "Nullable; required for SIMULATED_CARD (US-04)"
+        VARCHAR external_auth_ref "Simulated processor reference"
+    }
+
+    BILL_PAYMENT {
+        UUID transaction_id PK,FK
+        UUID biller_id FK
+        VARCHAR subscriber_account_number "Utility meter/account number"
+        CHAR(11) recipient_mobile_number "Customer mobile for SMS notifications"
+        VARCHAR biller_tx_ref "Nullable; external biller reference"
+        VARCHAR biller_callback_id UK "Nullable; deduplicates async webhooks"
+        VARCHAR payment_state "FUNDS_HELD, SENT_TO_BILLER, UNKNOWN, COMPLETED, FAILED, REFUNDED"
+        TIMESTAMP updated_at "Stored in UTC"
+    }
+
+    REFUND {
+        UUID transaction_id PK,FK
+        UUID parent_transaction_id FK,UK "References original BILL_PAYMENT"
+        VARCHAR refund_reason
+        TIMESTAMP refunded_at "Stored in UTC"
+    }
+
+    PAYMENT_HOLD {
+        UUID hold_id PK
+        UUID account_id FK "Wallet or POS terminal holding funds"
+        UUID bill_payment_id FK,UK "1:1 hold per bill payment"
+        DECIMAL(12,2) amount "Reserved exact 2-decimal EGP"
+        VARCHAR status "ACTIVE, CAPTURED, RELEASED"
+        TIMESTAMP created_at "Stored in UTC"
+        TIMESTAMP resolved_at "Nullable; stored in UTC"
+    }
+
+    LEDGER_ENTRY {
+        UUID ledger_entry_id PK
+        UUID account_id FK "Wallet or POS terminal ledger"
+        UUID transaction_id FK
+        UUID reversal_of_entry_id FK,UK "Nullable; 1:1 offset to original entry"
+        VARCHAR entry_type "TOP_UP, BILL_PAYMENT, SERVICE_FEE, AGENT_COMMISSION, REFUND, REVERSAL"
+        VARCHAR direction "CREDIT, DEBIT"
+        DECIMAL(12,2) amount "Immutable exact 2-decimal EGP"
+        TIMESTAMP created_at "Append-only; stored in UTC"
+    }
+
+    AUDIT_LOG {
+        UUID audit_id PK
+        UUID actor_user_id FK "Nullable for automated schedulers; who"
+        VARCHAR actor_component "USER, RETRY_SCHEDULER, RECONCILIATION, CALLBACK_HANDLER"
+        VARCHAR action_type "What action occurred"
+        VARCHAR target_entity_type "USER, KYC_REQUEST, ACCOUNT, TRANSACTION, PAYMENT_HOLD, LEDGER_ENTRY"
+        UUID target_entity_id "Identifier of affected record"
+        VARCHAR reason_or_context "Why / rejection reason / before-after state"
+        TIMESTAMP created_at "Append-only; stored in UTC (displayed in EET)"
+    }
+
+    USER ||--o| CUSTOMER : "specializes (overlapping)"
+    USER ||--o| AGENT : "specializes (overlapping)"
+    USER ||--o| ADMIN : "specializes (overlapping)"
+    FINANCIAL_ACCOUNT ||--o| WALLET : "specializes"
+    FINANCIAL_ACCOUNT ||--o| POS_TERMINAL : "specializes"
+    CUSTOMER ||--|| WALLET : "owns strictly one"
+    AGENT ||--|{ POS_TERMINAL : "operates"
+    CUSTOMER ||--o{ KYC_REQUEST : "submits"
+    ADMIN |o--o{ KYC_REQUEST : "reviews"
+    FINANCIAL_ACCOUNT ||--o{ TRANSACTION : "initiates or receives"
+    TRANSACTION ||--o| TOP_UP : "specializes"
+    POS_TERMINAL |o--o{ TOP_UP : "executes cash-in"
+    TRANSACTION ||--o| BILL_PAYMENT : "specializes"
+    TRANSACTION ||--o| REFUND : "specializes"
+    BILL_PAYMENT ||--o| REFUND : "refunded by"
+    BILLER ||--o{ BILL_PAYMENT : "receives"
+    FINANCIAL_ACCOUNT ||--o{ PAYMENT_HOLD : "reserves funds in"
+    BILL_PAYMENT ||--o| PAYMENT_HOLD : "places"
+    FINANCIAL_ACCOUNT ||--o{ LEDGER_ENTRY : "records"
+    TRANSACTION ||--o{ LEDGER_ENTRY : "generates"
+    LEDGER_ENTRY |o--o| LEDGER_ENTRY : "reverses (1:1 offset)"
+    USER |o--o{ AUDIT_LOG : "triggers"
