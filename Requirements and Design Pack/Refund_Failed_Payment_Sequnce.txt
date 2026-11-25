@@ -1,0 +1,43 @@
+@startuml PayLink_RefundFailedPayment
+title PayLink - Refund a Failed Payment
+hide footbox
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam participantPadding 8
+skinparam maxMessageSize 130
+
+actor customer
+participant paymentService
+participant billerAdapter
+participant externalBiller <<External>>
+participant walletService
+database auditLog
+participant notificationService
+
+note over paymentService, billerAdapter : Called from Pay a Bill (for customer wallet or agent posTerminal).\nAn UNKNOWN billPayment is never refunded without biller confirmation.
+
+alt Biller refuses (direct reply or TopUpNet callback)
+  externalBiller --> billerAdapter : refused(reason)
+else UNKNOWN payment: biller confirms non-receipt (retry at 1, 5, 15 min or nightly reconciliation)
+  externalBiller --> billerAdapter : not received
+end
+billerAdapter --> paymentService : failure result (reason)
+
+break billPayment already REFUNDED (duplicate or late result)
+  paymentService -> paymentService : ignore, no second release
+end
+
+paymentService -> paymentService : SENT_TO_BILLER or UNKNOWN -> FAILED (failureReason stored)
+paymentService -> walletService : releaseHold(holdId, reason) [financialAccount lock]
+group Atomic refund transaction
+  walletService -> walletService : paymentHold: ACTIVE -> RELEASED (resolvedAt)
+  walletService -> walletService : create refund record linked to billPayment
+  walletService -> auditLog : record(null, component, PAYMENT_HOLD, holdId, BILLER_REFUSED or NOT_RECEIVED, details)
+end
+note over walletService, auditLog : Zero ledgerEntry needed (funds were only in paymentHold).\nIf transaction fails it rolls back and retries; hold is never dropped.
+walletService --> paymentService : hold released
+paymentService -> paymentService : FAILED -> REFUNDED (no SERVICE_FEE, no AGENT_COMMISSION)
+
+paymentService -> notificationService : notifyCustomer(customerPhone, FAILED) [SMS + push, 3 retries then UNDELIVERED; refund unaffected]
+notificationService --> customer : failure SMS + push (if registered)
+@enduml

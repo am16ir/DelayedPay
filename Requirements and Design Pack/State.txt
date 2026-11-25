@@ -1,0 +1,48 @@
+@startuml
+title PayLink - Payment State Machine
+
+hide empty description
+
+skinparam state {
+  BackgroundColor White
+  BorderColor #333333
+  BackgroundColor<<final>> #d5e8d4
+  BorderColor<<final>> #82b366
+  BackgroundColor<<uncertain>> #fff2cc
+  BorderColor<<uncertain>> #d6b656
+}
+
+state Rejected <<final>>
+state Completed <<final>>
+state Refunded <<final>>
+
+state Unknown <<uncertain>>
+Unknown : entry / start retry schedule
+Unknown : exit / cancel pending retries
+
+[] --> Initiated
+
+Initiated --> FundsHeld : [fraud checks pass AND\nwallet has sufficient funds]
+Initiated --> Rejected : [fraud check fails OR\nfunds insufficient]
+
+FundsHeld --> SentToBiller : payment request sent to biller
+
+SentToBiller --> Completed : biller confirms success
+SentToBiller --> Unknown : [no response within 10 s]
+SentToBiller --> Failed : biller refuses payment
+
+Unknown --> Completed : biller later confirms success\n(callback / retry / settlement file)
+Unknown --> Failed : biller later refuses, OR\nreconciliation establishes no payment occurred
+
+Failed --> Refunded : held funds released to wallet
+
+Completed --> []
+Refunded --> []
+Rejected --> []
+
+legend right
+  Green = final state
+  Yellow = uncertain state
+  Failed is NOT final (it can go to Refunded)
+endlegend
+@enduml

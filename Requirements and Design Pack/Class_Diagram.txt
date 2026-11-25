@@ -1,0 +1,452 @@
+@startuml
+title PayLink - Class Diagram
+hide empty members
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+
+package domain {
+
+  enum verificationTier {
+    BASIC
+    VERIFIED
+  }
+  enum blockType {
+    MANUAL
+    VELOCITY
+  }
+  enum kycStatus {
+    PENDING_REVIEW
+    APPROVED
+    REJECTED
+  }
+  enum transactionStatus {
+    INITIATED
+    IN_PROGRESS
+    COMPLETED
+    FAILED
+    REJECTED
+    REFUNDED
+  }
+  enum topUpChannel {
+    SIMULATED_CARD
+    AGENT_CASH
+  }
+  enum paymentState {
+    INITIATED
+    FUNDS_HELD
+    SENT_TO_BILLER
+    COMPLETED
+    FAILED
+    UNKNOWN
+    REJECTED
+    REFUNDED
+  }
+  enum holdStatus {
+    ACTIVE
+    CAPTURED
+    RELEASED
+  }
+  enum ledgerEntryType {
+    TOP_UP
+    BILL_PAYMENT
+    SERVICE_FEE
+    AGENT_COMMISSION
+    REFUND
+    REVERSAL
+  }
+  enum entryDirection {
+    DEBIT
+    CREDIT
+  }
+  enum rejectReason {
+    ACCOUNT_BLOCKED
+    VELOCITY_LIMIT_EXCEEDED
+    BELOW_MIN_AMOUNT
+    SINGLE_LIMIT_EXCEEDED
+    DAILY_LIMIT_EXCEEDED
+    INSUFFICIENT_BALANCE
+  }
+  enum notificationChannel {
+    SMS
+    PUSH
+  }
+  enum notificationStatus {
+    PENDING
+    DELIVERED
+    UNDELIVERED
+  }
+
+  class user {
+    userId: string
+    fullName: string
+    passwordHash: string
+    isManuallyBlocked: boolean
+    velocityBlockedUntil: datetime
+    createdAt: datetime
+    isBlocked(): boolean
+  }
+
+  class customer {
+    mobileNumber: string
+    nationalId: string
+    dateOfBirth: date
+    tier: verificationTier
+    dailyBillLimit: decimal
+    verifiedAt: datetime
+  }
+
+  class agent {
+    agentCode: string
+    businessName: string
+    isActive: boolean
+  }
+
+  class admin {
+    employeeCode: string
+    roleScope: string
+    isActive: boolean
+  }
+
+  class accountBlock {
+    type: blockType
+    reason: string
+    createdAt: datetime
+    expiresAt: datetime
+    createdBy: string
+  }
+
+  class kycRequest {
+    kycRequestId: string
+    nationalIdFrontRef: string
+    nationalIdBackRef: string
+    liveSelfieRef: string
+    status: kycStatus
+    rejectionReason: string
+    submittedAt: datetime
+    reviewedAt: datetime
+  }
+
+  abstract class financialAccount {
+    accountId: string
+    currency: string
+    createdAt: datetime
+    getAvailableBalance(): decimal
+    getHeldBalance(): decimal
+  }
+  note right of financialAccount
+    Zero stored balance fields (FR-5).
+    Available Balance = (Sum Credit - Sum Debit) - Active Holds.
+    Evaluated atomically per account/terminal.
+  end note
+
+  class wallet {
+    walletId: string
+  }
+
+  class posTerminal {
+    terminalId: string
+    serialNumber: string
+    dailyBillLimit: decimal
+    isActive: boolean
+  }
+
+  abstract class transaction {
+    transactionId: string
+    idempotencyKey: string
+    principalAmount: decimal
+    feeAmount: decimal
+    totalAmount: decimal
+    status: transactionStatus
+    createdAt: datetime
+  }
+
+  class topUp {
+    channel: topUpChannel
+    cardLast4: string
+    externalAuthRef: string
+  }
+
+  class billPayment {
+    paymentReference: string
+    billRef: string
+    subscriberAccount: string
+    customerPhone: string
+    billerReference: string
+    billerCallbackId: string
+    state: paymentState
+    failureReason: string
+    updatedAt: datetime
+    transitionTo(state, trigger, reason)
+  }
+
+  class refund {
+    refundReason: string
+    refundedAt: datetime
+  }
+
+  class paymentStateTransition {
+    fromState: paymentState
+    toState: paymentState
+    occurredAt: datetime
+    trigger: string
+    reason: string
+  }
+
+  class paymentHold {
+    holdId: string
+    amount: decimal
+    status: holdStatus
+    createdAt: datetime
+    resolvedAt: datetime
+  }
+
+  class ledgerEntry <<append-only>> {
+    entryId: string
+    reversalOfEntryId: string
+    type: ledgerEntryType
+    direction: entryDirection
+    amount: decimal
+    createdAt: datetime
+  }
+
+  class auditRecord <<append-only>> {
+    auditId: string
+    actorId: string
+    actorComponent: string
+    targetEntityType: string
+    targetEntityId: string
+    occurredAt: datetime
+    reasonCode: string
+    details: string
+  }
+
+  class biller {
+    code: string
+    name: string
+    category: string
+    apiVersion: string
+    isActive: boolean
+  }
+
+  class notification {
+    notificationId: string
+    channel: notificationChannel
+    status: notificationStatus
+    attempts: int
+    lastAttemptAt: datetime
+  }
+
+  class feeConfig {
+    fixedFee: decimal
+    percentageRate: decimal
+    minPercentageFee: decimal
+    tierThreshold: decimal
+    lowTierFee: decimal
+    highTierFee: decimal
+    promoBillerCode: string
+    promoStart: date
+    promoEnd: date
+    commissionRate: decimal
+  }
+
+  class limitConfig {
+    minSinglePayment: decimal
+    maxSinglePayment: decimal
+    basicDailyLimit: decimal
+    verifiedDailyLimit: decimal
+    terminalDailyLimit: decimal
+  }
+
+  class velocityConfig {
+    maxAttempts: int
+    windowSeconds: int
+    blockMinutes: int
+  }
+}
+
+package services {
+
+  class paymentService {
+    inquireBill(billerCode, billRef)
+    payBill(request)
+    handleBillerResult(paymentReference, result)
+    handleAsyncCallback(billerCode, callbackId, payload)
+    refundFailedPayment(paymentReference, reason)
+  }
+
+  class billerCatalog {
+    getActiveBillers(): list
+    getBiller(billerCode): biller
+    getAdapter(billerCode): billerAdapter
+  }
+
+  interface billerAdapter <<Adapter>> {
+    inquire(billRef)
+    submit(billPayment)
+    checkStatus(paymentReference)
+    handleCallback(callback)
+  }
+  class electroCoAdapter
+  class aquaCoAdapter
+  class topUpNetAdapter
+  class netCoAdapter <<optional>>
+
+  class feeService {
+    calculateFee(billerCode, amount, date): decimal
+    calculateCommission(fee): decimal
+  }
+  note bottom of feeService
+    Picks promoFeeStrategy when the biller is the promo biller
+    and today is in the promo period, otherwise the biller's strategy.
+  end note
+
+  interface feeStrategy <<Strategy>> {
+    calculateFee(amount): decimal
+  }
+  class fixedFeeStrategy
+  class percentageFeeStrategy
+  class tieredFeeStrategy
+  class promoFeeStrategy
+
+  class fraudCheckChain {
+    runChecks(payerUser, account, amount, idempotencyKey): rejectReason
+  }
+  note bottom of fraudCheckChain
+    Checks run in order: account status, velocity,
+    single limit, daily limit, fraud rules.
+    The first failure rejects the payment.
+  end note
+
+  interface paymentCheck <<Chain step>> {
+    check(context): rejectReason
+  }
+  class accountStatusCheck
+  class velocityCheck
+  class singleLimitCheck
+  class dailyLimitCheck
+  class fraudRulesCheck
+
+  class walletService {
+    holdFunds(accountId, total, paymentReference): paymentHold
+    captureHold(holdId, principalAmount, feeAmount)
+    releaseHold(holdId, reason)
+    creditCommission(terminalId, commission, paymentReference)
+    topUp(accountId, amount, idempotencyKey)
+    reverseEntry(entryId, adminId, reason)
+    reconcile(accountId)
+  }
+
+  class kycService {
+    submitKyc(customerId, artifacts): kycRequest
+    reviewKyc(kycRequestId, adminId, approved, reason)
+  }
+
+  class adminSupportService {
+    blockUser(userId, supportId, reason)
+    unblockUser(userId, supportId, reason)
+    searchPaymentHistory(paymentReference)
+    updateRuntimeConfig(adminId, configUpdates)
+  }
+
+  class ledgerRepository <<append-only>> {
+    append(entry: ledgerEntry)
+    findByTransaction(transactionId)
+    computeNetBalance(accountId): decimal
+  }
+
+  class auditLog <<append-only>> {
+    record(actorId, component, targetType, targetId, reasonCode, details): auditRecord
+  }
+
+  class notificationService {
+    notifyCustomer(phone, outcome): notification
+  }
+}
+
+' ---------- domain relationships ----------
+user "1" -- "0..1" customer
+user "1" -- "0..1" agent
+user "1" -- "0..1" admin
+user "1" *-- "0..*" accountBlock
+customer "1" -- "0..*" kycRequest : submits
+admin "0..1" -- "0..*" kycRequest : reviews
+
+financialAccount <|-- wallet
+financialAccount <|-- posTerminal
+customer "1" *-- "1" wallet
+agent "1" *-- "1..*" posTerminal
+
+financialAccount "1" -- "0..*" transaction : initiates/receives
+transaction <|-- topUp
+transaction <|-- billPayment
+transaction <|-- refund
+
+posTerminal "0..1" -- "0..*" topUp : cash-in
+biller "1" -- "0..*" billPayment
+billPayment "1" -- "0..1" refund : refunded by
+billPayment "1" *-- "1..*" paymentStateTransition
+billPayment "1" -- "0..1" paymentHold
+financialAccount "1" -- "0..*" paymentHold
+billPayment "1" -- "0..*" notification
+
+financialAccount "1" -- "0..*" ledgerEntry
+transaction "1" -- "0..*" ledgerEntry
+ledgerEntry "0..1" -- "0..1" ledgerEntry : reverses
+ledgerEntry "0..1" -- "1" auditRecord : audited by
+paymentHold "0..1" -- "1" auditRecord : audited by
+
+' ---------- service relationships ----------
+paymentService --> billerCatalog
+paymentService --> feeService
+paymentService --> fraudCheckChain
+paymentService --> walletService
+paymentService --> notificationService
+paymentService --> auditLog
+paymentService ..> billPayment : manages
+
+kycService --> auditLog
+kycService ..> kycRequest
+kycService ..> customer
+
+adminSupportService --> auditLog
+adminSupportService ..> user
+adminSupportService ..> feeConfig
+adminSupportService ..> limitConfig
+adminSupportService ..> velocityConfig
+
+billerCatalog ..> biller
+billerCatalog ..> billerAdapter : provides
+billerAdapter <|.. electroCoAdapter
+billerAdapter <|.. aquaCoAdapter
+billerAdapter <|.. topUpNetAdapter
+billerAdapter <|.. netCoAdapter
+
+feeService --> feeStrategy : selects
+feeService ..> feeConfig
+feeStrategy ..> feeConfig : reads
+feeStrategy <|.. fixedFeeStrategy
+feeStrategy <|.. percentageFeeStrategy
+feeStrategy <|.. tieredFeeStrategy
+feeStrategy <|.. promoFeeStrategy
+
+fraudCheckChain "1" o-- "1..*" paymentCheck : ordered
+paymentCheck <|.. accountStatusCheck
+paymentCheck <|.. velocityCheck
+paymentCheck <|.. singleLimitCheck
+paymentCheck <|.. dailyLimitCheck
+paymentCheck <|.. fraudRulesCheck
+accountStatusCheck ..> user
+velocityCheck ..> velocityConfig
+singleLimitCheck ..> limitConfig
+dailyLimitCheck ..> limitConfig
+
+walletService --> ledgerRepository
+walletService --> auditLog
+walletService ..> financialAccount
+walletService ..> paymentHold
+ledgerRepository ..> ledgerEntry
+auditLog ..> auditRecord
+notificationService ..> notification
+@enduml
