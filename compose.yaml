@@ -16,6 +16,23 @@ services:
       timeout: 5s
       retries: 5
 
+  electroco-mock:
+    image: wiremock/wiremock:3.9.1
+    container_name: mock-electroco
+    ports:
+      - "${ELECTROCO_PORT:-8081}:8080"
+    volumes:
+      - ./mocks/electroco:/home/wiremock
+    command: ["--global-response-templating", "--verbose"]
+
+  aquaco-mock:
+    image: wiremock/wiremock:3.9.1
+    container_name: mock-aquaco
+    ports:
+      - "${AQUACO_PORT:-8082}:8080"
+    volumes:
+      - ./mocks/aquaco:/home/wiremock
+    command: ["--global-response-templating", "--verbose"]
   app:
     build: .
     container_name: delayedpay-app
@@ -25,6 +42,9 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-delayedpay}
       DB_USERNAME: ${POSTGRES_USER:-delayedpay}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-delayedpay}
+      ELECTROCO_BASE_URL: ${ELECTROCO_BASE_URL:-http://electroco-mock:8080}
+      AQUACO_BASE_URL: ${AQUACO_BASE_URL:-http://aquaco-mock:8080}
+      BILLER_TIMEOUT_MS: ${BILLER_TIMEOUT_MS:-10000}
     depends_on:
       db:
         condition: service_healthy

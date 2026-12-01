@@ -1,0 +1,79 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/bills/INVALID-.*"
+      },
+      "response": {
+        "status": 404,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 100,
+          "upper": 300
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "errorCode": "METER_NOT_FOUND",
+          "message": "No electricity meter found with the provided number"
+        }
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/bills/DELAY-.*"
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 11000,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"customerName\":\"{{pickRandom 'Sara Ahmed' 'Omar Hassan' 'Mona Ali' 'Youssef Adel' 'Nourhan Tarek'}}\",\"amount\":{{randomInt lower=50 upper=900}}.00,\"currency\":\"EGP\",\"status\":\"UNPAID\"}"
+      }
+    },
+    {
+      "priority": 2,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/bills/BILL-[0-9]+-[A-Za-z0-9-]+"
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 100,
+          "upper": 450
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"customerName\":\"{{pickRandom 'Sara Ahmed' 'Omar Hassan' 'Mona Ali' 'Youssef Adel' 'Nourhan Tarek'}}\",\"amount\":{{regexExtract request.pathSegments.[3] '(?<=BILL-)[0-9]+'}}.00,\"currency\":\"EGP\",\"status\":\"UNPAID\"}"
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/bills/[A-Za-z0-9-]+"
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 100,
+          "upper": 450
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"customerName\":\"{{pickRandom 'Sara Ahmed' 'Omar Hassan' 'Mona Ali' 'Youssef Adel' 'Nourhan Tarek'}}\",\"amount\":{{randomInt lower=50 upper=900}}.00,\"currency\":\"EGP\",\"status\":\"UNPAID\"}"
+      }
+    }
+  ]
+}

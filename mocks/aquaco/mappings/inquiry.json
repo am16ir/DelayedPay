@@ -1,0 +1,96 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'INVALID-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 404,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Water subscription account not found</faultstring><detail><ErrorCode>SUBSCRIPTION_NOT_FOUND</ErrorCode></detail></soap:Fault></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'DELAY-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 11000,
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetWaterBillResponse><AccountCode>{{xPath request.body \"//*[local-name()='AccountCode']/text()\"}}</AccountCode><SubscriberName>{{pickRandom 'Khaled Mahmoud' 'Hana Adel' 'Tarek Samir' 'Salma Nabil'}}</SubscriberName><DueValue>{{randomInt lower=60 upper=600}}.00</DueValue><CurrencyCode>EGP</CurrencyCode><BillStatus>OPEN</BillStatus></GetWaterBillResponse></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'BILL-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetWaterBillResponse><AccountCode>{{xPath request.body \"//*[local-name()='AccountCode']/text()\"}}</AccountCode><SubscriberName>{{pickRandom 'Khaled Mahmoud' 'Hana Adel' 'Tarek Samir' 'Salma Nabil'}}</SubscriberName><DueValue>{{xPath request.body \"substring-before(substring-after(//*[local-name()='AccountCode'], 'BILL-'), '-')\"}}.00</DueValue><CurrencyCode>EGP</CurrencyCode><BillStatus>OPEN</BillStatus></GetWaterBillResponse></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterBillRequest']"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetWaterBillResponse><AccountCode>{{xPath request.body \"//*[local-name()='AccountCode']/text()\"}}</AccountCode><SubscriberName>{{pickRandom 'Khaled Mahmoud' 'Hana Adel' 'Tarek Samir' 'Salma Nabil'}}</SubscriberName><DueValue>{{randomInt lower=60 upper=600}}.00</DueValue><CurrencyCode>EGP</CurrencyCode><BillStatus>OPEN</BillStatus></GetWaterBillResponse></soap:Body></soap:Envelope>"
+      }
+    }
+  ]
+}
