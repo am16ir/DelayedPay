@@ -1,0 +1,91 @@
+@startuml PayLink_Standard_Use_Case
+left to right direction
+skinparam packageStyle rectangle
+skinparam actorStyle stick
+
+' ==================== PRIMARY ACTORS ====================
+actor "Customer" as Customer
+actor "Agent" as Agent
+actor "Support Employee" as Support
+actor "Administrator" as Admin
+
+' ==================== SECONDARY ACTORS ====================
+actor "External Billers\n(ElectroCo, AquaCo, TopUpNet, NetCo)" as Billers <<External System>>
+actor "Payment Card Gateway" as CardGW <<External System>>
+actor "Notification Gateway\n(SMS / Push / Email)" as NotifGW <<External System>>
+
+' ==================== SYSTEM BOUNDARY ====================
+rectangle "PayLink System" {
+
+    ' --- Customer ---
+    usecase "Register Account" as UC_Register
+    usecase "Request KYC Verification" as UC_ReqKYC
+    usecase "View Wallet Balance & History" as UC_ViewWallet
+    usecase "Top Up Wallet (Card)" as UC_CardTopUp
+    usecase "View Available Billers" as UC_ViewBillers
+    usecase "Inquire Bill" as UC_Inquiry
+    usecase "Pay Bill" as UC_PayBill
+
+    ' --- Agent ---
+    usecase "Deposit Cash to Customer Wallet" as UC_CashTopUp
+    usecase "View POS Terminal Balance & History" as UC_ViewTerminal
+    usecase "Pay Bill on Behalf of Customer" as UC_AgentPay
+
+    ' --- Support ---
+    usecase "Search Payment History" as UC_SearchPay
+    usecase "Block / Unblock Account" as UC_BlockAcc
+    usecase "Post Ledger Reversal" as UC_Reversal
+
+    ' --- Admin ---
+    usecase "Review KYC Upgrade" as UC_ReviewKYC
+    usecase "Manage Billers & Services" as UC_ManageBillers
+    usecase "Configure Fees, Promos & Limits" as UC_ConfigRules
+    usecase "Run Daily Reconciliation" as UC_Reconcile
+
+    ' --- External Integration ---
+    usecase "Process Biller Callback" as UC_Callback
+}
+
+' ==================== PRIMARY ASSOCIATIONS ====================
+Customer --> UC_Register
+Customer --> UC_ReqKYC
+Customer --> UC_ViewWallet
+Customer --> UC_CardTopUp
+Customer --> UC_ViewBillers
+Customer --> UC_Inquiry
+Customer --> UC_PayBill
+
+Agent --> UC_CashTopUp
+Agent --> UC_ViewTerminal
+Agent --> UC_ViewBillers
+Agent --> UC_Inquiry
+Agent --> UC_AgentPay
+
+Support --> UC_SearchPay
+Support --> UC_BlockAcc
+Support --> UC_Reversal
+
+Admin --> UC_ReviewKYC
+Admin --> UC_ManageBillers
+Admin --> UC_ConfigRules
+Admin --> UC_Reversal
+Admin --> UC_Reconcile
+
+' ==================== SECONDARY ASSOCIATIONS ====================
+UC_CardTopUp --> CardGW
+UC_Inquiry --> Billers
+UC_PayBill --> Billers
+UC_AgentPay --> Billers
+
+Billers --> UC_Callback
+Billers --> UC_Reconcile
+
+UC_PayBill --> NotifGW
+UC_AgentPay --> NotifGW
+UC_Callback --> NotifGW
+
+' ==================== STANDARD RELATIONSHIPS ====================
+UC_PayBill ..> UC_Inquiry : <<include>>
+UC_AgentPay ..> UC_Inquiry : <<include>>
+
+@enduml

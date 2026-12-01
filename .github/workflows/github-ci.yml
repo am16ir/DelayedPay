@@ -1,0 +1,55 @@
+name: DelayedPay CI
+
+on:
+  push:
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: delayedpay
+          POSTGRES_USER: delayedpay
+          POSTGRES_PASSWORD: delayedpay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U delayedpay -d delayedpay"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Grant execute permission for mvnw
+        run: chmod +x mvnw
+
+      - name: Check code formatting
+        run: ./mvnw --batch-mode spotless:check
+
+      - name: Build and run tests
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/delayedpay
+          DB_USERNAME: delayedpay
+          DB_PASSWORD: delayedpay
+        run: ./mvnw --batch-mode clean verify
+
+      - name: Verify Docker image build
+        run: docker build -t delayedpay-app:ci .
