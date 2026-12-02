@@ -27,7 +27,31 @@
         "urlPath": "/ws/aquaco",
         "bodyPatterns": [
           {
-            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][number(*[local-name()='PaymentValue']) > number(substring-before(substring-after(*[local-name()='AccountCode'], 'BILL-'), '-')) or starts-with(*[local-name()='AccountCode'], 'OVERPAY-')]"
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'BILL-') and number(*[local-name()='PaymentValue']) > number(substring-before(substring-after(*[local-name()='AccountCode'], 'BILL-'), '-'))]"
+          }
+        ]
+      },
+      "response": {
+        "status": 422,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Payment value exceeds the due bill amount</faultstring><detail><ErrorCode>OVERPAYMENT_NOT_ALLOWED</ErrorCode><ClientCorrelationId>{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</ClientCorrelationId></detail></soap:Fault></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][not(starts-with(*[local-name()='AccountCode'], 'BILL-')) and number(*[local-name()='PaymentValue']) > 200]"
           }
         ]
       },

@@ -17,7 +17,7 @@
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}}}"
+        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}} }"
       }
     },
     {
@@ -33,11 +33,7 @@
       },
       "response": {
         "status": 422,
-        "delayDistribution": {
-          "type": "uniform",
-          "lower": 100,
-          "upper": 300
-        },
+        "fixedDelayMilliseconds": 200,
         "headers": {
           "Content-Type": "application/json"
         },
@@ -57,15 +53,11 @@
       },
       "response": {
         "status": 200,
-        "delayDistribution": {
-          "type": "uniform",
-          "lower": 100,
-          "upper": 400
-        },
+        "fixedDelayMilliseconds": 200,
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}}}"
+        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}} }"
       }
     }
   ]

@@ -8,11 +8,7 @@
       },
       "response": {
         "status": 404,
-        "delayDistribution": {
-          "type": "uniform",
-          "lower": 100,
-          "upper": 300
-        },
+        "fixedDelayMilliseconds": 150,
         "headers": {
           "Content-Type": "application/json"
         },
@@ -30,11 +26,15 @@
       },
       "response": {
         "status": 200,
-        "fixedDelayMilliseconds": 11000,
+        "fixedDelayMilliseconds": 12000,
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"customerName\":\"{{pickRandom 'Sara Ahmed' 'Omar Hassan' 'Mona Ali' 'Youssef Adel' 'Nourhan Tarek'}}\",\"amount\":{{randomInt lower=50 upper=900}}.00,\"currency\":\"EGP\",\"status\":\"UNPAID\"}"
+        "jsonBody": {
+          "meterNumber": "{{request.pathSegments.[3]}}",
+          "amount": 350.00,
+          "status": "UNPAID"
+        }
       }
     },
     {
@@ -45,15 +45,11 @@
       },
       "response": {
         "status": 200,
-        "delayDistribution": {
-          "type": "uniform",
-          "lower": 100,
-          "upper": 450
-        },
+        "fixedDelayMilliseconds": 200,
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"customerName\":\"{{pickRandom 'Sara Ahmed' 'Omar Hassan' 'Mona Ali' 'Youssef Adel' 'Nourhan Tarek'}}\",\"amount\":{{regexExtract request.pathSegments.[3] '(?<=BILL-)[0-9]+'}}.00,\"currency\":\"EGP\",\"status\":\"UNPAID\"}"
+        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"amount\":{{regexExtract request.pathSegments.[3] '(?<=BILL-)[0-9]+'}}.00,\"status\":\"UNPAID\"}"
       }
     },
     {
@@ -64,15 +60,15 @@
       },
       "response": {
         "status": 200,
-        "delayDistribution": {
-          "type": "uniform",
-          "lower": 100,
-          "upper": 450
-        },
+        "fixedDelayMilliseconds": 200,
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"customerName\":\"{{pickRandom 'Sara Ahmed' 'Omar Hassan' 'Mona Ali' 'Youssef Adel' 'Nourhan Tarek'}}\",\"amount\":{{randomInt lower=50 upper=900}}.00,\"currency\":\"EGP\",\"status\":\"UNPAID\"}"
+        "jsonBody": {
+          "meterNumber": "{{request.pathSegments.[3]}}",
+          "amount": 350.00,
+          "status": "UNPAID"
+        }
       }
     }
   ]

@@ -33,6 +33,16 @@ services:
     volumes:
       - ./mocks/aquaco:/home/wiremock
     command: ["--global-response-templating", "--verbose"]
+
+  topupnet-mock:
+    image: wiremock/wiremock:3.9.1
+    container_name: mock-topupnet
+    ports:
+      - "${TOPUPNET_PORT:-8083}:8080"
+    volumes:
+      - ./mocks/topupnet:/home/wiremock
+    command: ["--global-response-templating", "--verbose"]
+
   app:
     build: .
     container_name: delayedpay-app
@@ -44,6 +54,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-delayedpay}
       ELECTROCO_BASE_URL: ${ELECTROCO_BASE_URL:-http://electroco-mock:8080}
       AQUACO_BASE_URL: ${AQUACO_BASE_URL:-http://aquaco-mock:8080}
+      TOPUPNET_BASE_URL: ${TOPUPNET_BASE_URL:-http://topupnet-mock:8080}
       BILLER_TIMEOUT_MS: ${BILLER_TIMEOUT_MS:-10000}
     depends_on:
       db:
