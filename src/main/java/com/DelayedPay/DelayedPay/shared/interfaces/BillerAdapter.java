@@ -6,8 +6,11 @@ import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentRequest;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 
 public interface BillerAdapter {
-    BillInquiryResult inquire(String billRef);
-    BillerPaymentResponse submit(BillerPaymentRequest request);
-    BillerPaymentResponse checkStatus(String paymentReference);
-    BillerPaymentResponse handleCallback(BillerCallbackPayload callback);
+  BillInquiryResult inquire(String billRef);
+
+  BillerPaymentResponse submit(BillerPaymentRequest request);
+
+  BillerPaymentResponse checkStatus(String paymentReference);
+
+  BillerPaymentResponse handleCallback(BillerCallbackPayload callback);
 }

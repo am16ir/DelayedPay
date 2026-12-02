@@ -4,11 +4,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 public record PaymentFailedEvent(
-        String paymentReference,
-        String transactionId,
-        String billerCode,
-        String customerPhone,
-        BigDecimal totalAmount,
-        String failureReason,
-        Instant occurredAtUtc
-) {}
+    String paymentReference,
+    String transactionId,
+    String billerCode,
+    String customerPhone,
+    BigDecimal totalAmount,
+    String failureReason,
+    Instant occurredAtUtc) {}
