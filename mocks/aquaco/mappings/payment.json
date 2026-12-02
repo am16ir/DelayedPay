@@ -1,0 +1,120 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'DELAY-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 11000,
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><PayWaterBillResponse><PaymentStatus>SETTLED</PaymentStatus><WaterReceiptNo>AQUA-{{randomValue length=10 type='NUMERIC'}}</WaterReceiptNo><ClientCorrelationId>{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</ClientCorrelationId><AccountCode>{{xPath request.body \"//*[local-name()='AccountCode']/text()\"}}</AccountCode><SettledValue>{{xPath request.body \"//*[local-name()='PaymentValue']/text()\"}}</SettledValue></PayWaterBillResponse></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'BILL-') and number(*[local-name()='PaymentValue']) > number(substring-before(substring-after(*[local-name()='AccountCode'], 'BILL-'), '-'))]"
+          }
+        ]
+      },
+      "response": {
+        "status": 422,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Payment value exceeds the due bill amount</faultstring><detail><ErrorCode>OVERPAYMENT_NOT_ALLOWED</ErrorCode><ClientCorrelationId>{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</ClientCorrelationId></detail></soap:Fault></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][not(starts-with(*[local-name()='AccountCode'], 'BILL-')) and number(*[local-name()='PaymentValue']) > 200]"
+          }
+        ]
+      },
+      "response": {
+        "status": 422,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Payment value exceeds the due bill amount</faultstring><detail><ErrorCode>OVERPAYMENT_NOT_ALLOWED</ErrorCode><ClientCorrelationId>{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</ClientCorrelationId></detail></soap:Fault></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest'][starts-with(*[local-name()='AccountCode'], 'REJECT-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 422,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:Server</faultcode><faultstring>AquaCo refused the water bill transaction</faultstring><detail><ErrorCode>WATER_BILL_REJECTED</ErrorCode><ClientCorrelationId>{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</ClientCorrelationId></detail></soap:Fault></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='PayWaterBillRequest']"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "delayDistribution": {
+          "type": "uniform",
+          "lower": 2000,
+          "upper": 4000
+        },
+        "headers": {
+          "Content-Type": "text/xml; charset=utf-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><PayWaterBillResponse><PaymentStatus>SETTLED</PaymentStatus><WaterReceiptNo>AQUA-{{randomValue length=10 type='NUMERIC'}}</WaterReceiptNo><ClientCorrelationId>{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</ClientCorrelationId><AccountCode>{{xPath request.body \"//*[local-name()='AccountCode']/text()\"}}</AccountCode><SettledValue>{{xPath request.body \"//*[local-name()='PaymentValue']/text()\"}}</SettledValue></PayWaterBillResponse></soap:Body></soap:Envelope>"
+      }
+    }
+  ]
+}

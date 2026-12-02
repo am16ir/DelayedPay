@@ -1,0 +1,303 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.phoneNumber =~ /^NOCALLBACK-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "name": "TopUpNet - NOCALLBACK-: accepted, no callback ever"
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.phoneNumber =~ /^FAIL-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "uniform",
+              "lower": 60000,
+              "upper": 180000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"failed\"}"
+          }
+        }
+      ],
+      "name": "TopUpNet - FAIL-: failed callback after 1-3 minutes"
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.phoneNumber =~ /^DUP-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "uniform",
+              "lower": 60000,
+              "upper": 120000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"success\",\"providerTxId\":\"TOP-{{randomValue length=8 type='ALPHANUMERIC'}}\"}"
+          }
+        },
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "uniform",
+              "lower": 150000,
+              "upper": 210000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"success\",\"providerTxId\":\"TOP-{{randomValue length=8 type='ALPHANUMERIC'}}\"}"
+          }
+        }
+      ],
+      "name": "TopUpNet - DUP-: duplicate success callbacks, 1-2 min then 2.5-3.5 min"
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.phoneNumber =~ /^FAST-FAIL-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "fixed",
+              "milliseconds": 2000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"failed\"}"
+          }
+        }
+      ],
+      "name": "TopUpNet - FAST-FAIL-: failed callback after 2s (tests)"
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.phoneNumber =~ /^FAST-DUP-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "fixed",
+              "milliseconds": 2000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"success\",\"providerTxId\":\"TOP-{{randomValue length=8 type='ALPHANUMERIC'}}\"}"
+          }
+        },
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "fixed",
+              "milliseconds": 2500
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"success\",\"providerTxId\":\"TOP-{{randomValue length=8 type='ALPHANUMERIC'}}\"}"
+          }
+        }
+      ],
+      "name": "TopUpNet - FAST-DUP-: duplicate success callbacks at 2s and 2.5s (tests)"
+    },
+    {
+      "priority": 2,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.phoneNumber =~ /^FAST-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "fixed",
+              "milliseconds": 2000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"success\",\"providerTxId\":\"TOP-{{randomValue length=8 type='ALPHANUMERIC'}}\"}"
+          }
+        }
+      ],
+      "name": "TopUpNet - FAST-: success callback after 2s (tests)"
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/topups"
+      },
+      "response": {
+        "status": 202,
+        "fixedDelayMilliseconds": 150,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "accepted",
+          "reference": "{{jsonPath request.body '$.reference'}}"
+        }
+      },
+      "serveEventListeners": [
+        {
+          "name": "webhook",
+          "parameters": {
+            "method": "POST",
+            "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "delay": {
+              "type": "uniform",
+              "lower": 60000,
+              "upper": 180000
+            },
+            "body": "{\"reference\":\"{{jsonPath originalRequest.body '$.reference'}}\",\"status\":\"success\",\"providerTxId\":\"TOP-{{randomValue length=8 type='ALPHANUMERIC'}}\"}"
+          }
+        }
+      ],
+      "name": "TopUpNet - default: success callback after 1-3 minutes"
+    }
+  ]
+}
