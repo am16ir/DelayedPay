@@ -1,0 +1,64 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/payments",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.meterNumber =~ /^DELAY-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 11000,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}} }"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/payments",
+        "bodyPatterns": [
+          {
+            "matchesJsonPath": "$[?(@.meterNumber =~ /^REJECT-.*/)]"
+          }
+        ]
+      },
+      "response": {
+        "status": 422,
+        "fixedDelayMilliseconds": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "REJECTED",
+          "errorCode": "BILL_REJECTED",
+          "reference": "{{jsonPath request.body '$.reference'}}",
+          "message": "ElectroCo rejected the payment request"
+        }
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/api/v1/payments"
+      },
+      "response": {
+        "status": 200,
+        "fixedDelayMilliseconds": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}} }"
+      }
+    }
+  ]
+}
