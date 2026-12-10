@@ -1,6 +1,7 @@
 # Spring Boot / Maven
 HELP.md
 target/
+${project.build.directory}/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
