@@ -1,5 +1,7 @@
 package com.DelayedPay.DelayedPay.fees;
 
+import com.DelayedPay.DelayedPay.shared.interfaces.FeeStrategy;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -23,7 +25,19 @@ public class FeeService {
             }
         }
 
-        throw new UnsupportedOperationException("not implemented yet");
+        FeeStrategy strategy =
+                switch (billerCode) {
+                    case "ELECTROCO", "AQUACO" -> new FixedFeeStrategy(config.fixedFee());
+                    case "TOPUPNET" ->
+                            new PercentageFeeStrategy(config.percentageRate(), config.minPercentageFee());
+                    case "NETCO" ->
+                            new TieredFeeStrategy(
+                                    config.tierThreshold(), config.lowTierFee(), config.highTierFee());
+                    default -> throw new IllegalArgumentException("Unknown biller: " + billerCode);
+                };
+
+        return strategy.calculateFee(amount);
+
     }
 
 }
