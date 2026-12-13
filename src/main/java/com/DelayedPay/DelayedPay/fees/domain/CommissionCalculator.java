@@ -1,4 +1,4 @@
-package com.DelayedPay.DelayedPay.fees;
+package com.DelayedPay.DelayedPay.fees.domain;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;

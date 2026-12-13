@@ -1,4 +1,4 @@
-package com.DelayedPay.DelayedPay.fees;
+package com.DelayedPay.DelayedPay.fees.domain;
 
 import com.DelayedPay.DelayedPay.shared.interfaces.FeeStrategy;
 import java.math.BigDecimal;
