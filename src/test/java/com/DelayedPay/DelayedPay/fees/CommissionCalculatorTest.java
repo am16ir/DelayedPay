@@ -7,22 +7,22 @@ import org.junit.jupiter.api.Test;
 
 class CommissionCalculatorTest {
 
-    private final CommissionCalculator calculator = new CommissionCalculator(new BigDecimal("0.40"));
+  private final CommissionCalculator calculator = new CommissionCalculator(new BigDecimal("0.40"));
 
-    @Test
-    void agentEarnsFortyPercentOfFee() {
-        assertEquals(new BigDecimal("1.00"), calculator.calculateCommission(new BigDecimal("2.50")));
-    }
+  @Test
+  void agentEarnsFortyPercentOfFee() {
+    assertEquals(new BigDecimal("1.00"), calculator.calculateCommission(new BigDecimal("2.50")));
+  }
 
-    @Test
-    void commissionIsRoundedToTwoDecimals() {
+  @Test
+  void commissionIsRoundedToTwoDecimals() {
 
-        assertEquals(new BigDecimal("0.60"), calculator.calculateCommission(new BigDecimal("1.51")));
-    }
+    assertEquals(new BigDecimal("0.60"), calculator.calculateCommission(new BigDecimal("1.51")));
+  }
 
-    @Test
-    void noFeeMeansNoCommission() {
+  @Test
+  void noFeeMeansNoCommission() {
 
-        assertEquals(new BigDecimal("0.00"), calculator.calculateCommission(new BigDecimal("0.00")));
-    }
+    assertEquals(new BigDecimal("0.00"), calculator.calculateCommission(new BigDecimal("0.00")));
+  }
 }
