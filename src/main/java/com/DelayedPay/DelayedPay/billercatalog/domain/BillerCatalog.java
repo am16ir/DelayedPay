@@ -10,10 +10,15 @@ public class BillerCatalog {
     }
 
     public List<Biller> getActiveBillers() {
-        throw new UnsupportedOperationException();
+        return repository.findAll().stream().filter(Biller::active).toList();
     }
 
     public Biller getBiller(String code) {
-        throw new UnsupportedOperationException();
+        Biller biller =
+                repository.findByCode(code).orElseThrow(() -> new BillerNotFoundException(code));
+        if (!biller.active()) {
+            throw new BillerDisabledException(code);
+        }
+        return biller;
     }
 }
