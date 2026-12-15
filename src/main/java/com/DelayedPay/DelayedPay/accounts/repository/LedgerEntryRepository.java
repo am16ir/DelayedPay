@@ -10,4 +10,6 @@ public interface LedgerEntryRepository extends JpaRepository<LedgerEntry, UUID> 
   List<LedgerEntry> findByAccountIdOrderByCreatedAtAsc(UUID accountId);
 
   List<LedgerEntry> findByTransactionId(UUID transactionId);
+
+  boolean existsByReversalOfEntryId(UUID reversalOfEntryId);
 }
