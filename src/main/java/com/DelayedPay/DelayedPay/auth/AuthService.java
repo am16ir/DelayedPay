@@ -152,7 +152,8 @@ public class AuthService {
       return Optional.empty();
     }
     Admin admin = adminOpt.get();
-    return Optional.of(new ResolvedAccount(admin.getUserId(), Role.ADMIN, admin.isActive(), null));
+    Role role = "SUPPORT".equalsIgnoreCase(admin.getRoleScope().trim()) ? Role.SUPPORT : Role.ADMIN;
+    return Optional.of(new ResolvedAccount(admin.getUserId(), role, admin.isActive(), null));
   }
 
   private record ResolvedAccount(

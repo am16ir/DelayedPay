@@ -2,6 +2,7 @@ package com.DelayedPay.DelayedPay.payment.domain;
 
 import com.DelayedPay.DelayedPay.accounts.domain.EntryDirection;
 import com.DelayedPay.DelayedPay.accounts.domain.HoldStatus;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -19,6 +20,9 @@ public record PaymentHistoryView(
     List<LedgerEntry> ledgerEntries,
     List<Notification> notifications) {
 
+  public static final String CAIRO_TIMESTAMP_PATTERN = "yyyy-MM-dd'T'HH:mm:ssXXX";
+  public static final String CAIRO_TIMEZONE = "Africa/Cairo";
+
   public record Header(
       String paymentReference,
       String billerName,
@@ -26,21 +30,26 @@ public record PaymentHistoryView(
       BigDecimal feeAmount,
       BigDecimal totalAmount,
       PaymentState currentState,
-      Instant asOf,
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE) Instant asOf,
       PaymentInitiator initiator,
-      Instant createdAt,
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE) Instant createdAt,
       String customerPhoneMasked,
       String billerReference,
       UUID agentId,
       UUID posTerminalId,
       String agentCommission) {}
 
-  public record Hold(HoldStatus status, BigDecimal amount, Instant createdAt, Instant resolvedAt) {}
+  public record Hold(
+      HoldStatus status,
+      BigDecimal amount,
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE) Instant createdAt,
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE)
+          Instant resolvedAt) {}
 
   public record TimelineEntry(
       PaymentState fromState,
       PaymentState toState,
-      Instant occurredAt,
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE) Instant occurredAt,
       String trigger,
       String reason) {}
 
@@ -50,7 +59,8 @@ public record PaymentHistoryView(
       EntryDirection direction,
       BigDecimal amount,
       UUID targetAccountId,
-      Instant createdAt) {}
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE)
+          Instant createdAt) {}
 
   public record Notification(
       NotificationChannel channel,
@@ -58,5 +68,7 @@ public record PaymentHistoryView(
       List<NotificationAttempt> attempts) {}
 
   public record NotificationAttempt(
-      int attemptNumber, Instant occurredAt, NotificationStatus status) {}
+      int attemptNumber,
+      @JsonFormat(pattern = CAIRO_TIMESTAMP_PATTERN, timezone = CAIRO_TIMEZONE) Instant occurredAt,
+      NotificationStatus status) {}
 }
