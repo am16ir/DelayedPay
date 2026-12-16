@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Optional;
 
 public interface BillerRepository {
-    List<Biller> findAll();
+  List<Biller> findAll();
 
-    Optional<Biller> findByCode(String code);
+  Optional<Biller> findByCode(String code);
 }
