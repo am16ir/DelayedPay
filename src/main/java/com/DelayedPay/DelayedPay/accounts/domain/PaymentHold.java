@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -59,6 +60,16 @@ public class PaymentHold {
     this.status = status;
     this.createdAt = createdAt;
     this.resolvedAt = resolvedAt;
+  }
+
+  public void capture(Instant resolvedAt) {
+    this.status = HoldStatus.CAPTURED;
+    this.resolvedAt = Objects.requireNonNull(resolvedAt, "resolvedAt must not be null");
+  }
+
+  public void release(Instant resolvedAt) {
+    this.status = HoldStatus.RELEASED;
+    this.resolvedAt = Objects.requireNonNull(resolvedAt, "resolvedAt must not be null");
   }
 
   public UUID getHoldId() {
