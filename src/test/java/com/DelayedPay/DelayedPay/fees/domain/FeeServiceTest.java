@@ -1,4 +1,4 @@
-package com.DelayedPay.DelayedPay.fees;
+package com.DelayedPay.DelayedPay.fees.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
