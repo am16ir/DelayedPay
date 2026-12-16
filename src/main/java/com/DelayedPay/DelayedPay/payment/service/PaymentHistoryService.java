@@ -66,10 +66,8 @@ public class PaymentHistoryService {
     Optional<PaymentHistorySnapshot> snapshot =
         paymentHistoryRepository.findByPaymentReferenceIgnoreCase(normalizedReference);
     if (snapshot.isEmpty()) {
-      auditLogger.record(
-          supportUserId.toString(),
-          ACTOR_COMPONENT,
-          TARGET_ENTITY_TYPE,
+      auditSearch(
+          supportUserId,
           normalizedReference,
           SEARCH_NOT_FOUND,
           "Payment search not found for reference=" + normalizedReference + " result=NOT_FOUND");
@@ -78,14 +76,23 @@ public class PaymentHistoryService {
 
     PaymentHistorySnapshot payment = snapshot.get();
     PaymentHistoryView view = toView(payment);
-    auditLogger.record(
-        supportUserId.toString(),
-        ACTOR_COMPONENT,
-        TARGET_ENTITY_TYPE,
+    auditSearch(
+        supportUserId,
         payment.paymentReference(),
         SEARCH_FOUND,
         "Payment search found for reference=" + payment.paymentReference() + " result=FOUND");
     return view;
+  }
+
+  private void auditSearch(
+      UUID supportUserId, String reference, String reasonCode, String details) {
+    auditLogger.record(
+        supportUserId.toString(),
+        ACTOR_COMPONENT,
+        TARGET_ENTITY_TYPE,
+        reference,
+        reasonCode,
+        details);
   }
 
   private static String normalizeReference(String paymentReference) {
@@ -100,51 +107,42 @@ public class PaymentHistoryService {
   }
 
   private PaymentHistoryView toView(PaymentHistorySnapshot snapshot) {
-    Instant asOf = Instant.now(clock);
-    List<StateTransitionSnapshot> timeline =
-        snapshot.timeline() == null ? List.of() : snapshot.timeline();
-    List<LedgerEntrySnapshot> ledgerEntries =
-        snapshot.ledgerEntries() == null ? List.of() : snapshot.ledgerEntries();
-    List<NotificationSnapshot> notifications =
-        snapshot.notifications() == null ? List.of() : snapshot.notifications();
-
     return new PaymentHistoryView(
-        toHeader(snapshot, asOf),
+        toHeader(snapshot, Instant.now(clock)),
         toHold(snapshot.hold()),
-        timeline.stream()
-            .sorted(
-                Comparator.comparing(
-                    StateTransitionSnapshot::occurredAt,
-                    Comparator.nullsLast(Comparator.naturalOrder())))
-            .map(PaymentHistoryService::toTimelineEntry)
-            .toList(),
-        ledgerEntries.stream()
-            .sorted(
-                Comparator.comparing(
-                    LedgerEntrySnapshot::createdAt,
-                    Comparator.nullsLast(Comparator.naturalOrder())))
-            .map(PaymentHistoryService::toLedgerEntry)
-            .toList(),
-        notifications.stream().map(PaymentHistoryService::toNotification).toList());
+        toTimeline(emptyIfNull(snapshot.timeline())),
+        toLedgerEntries(emptyIfNull(snapshot.ledgerEntries())),
+        toNotifications(emptyIfNull(snapshot.notifications())));
+  }
+
+  private static <T> List<T> emptyIfNull(List<T> values) {
+    return values == null ? List.of() : values;
+  }
+
+  private static List<TimelineEntry> toTimeline(List<StateTransitionSnapshot> timeline) {
+    return timeline.stream()
+        .sorted(
+            Comparator.comparing(
+                StateTransitionSnapshot::occurredAt,
+                Comparator.nullsLast(Comparator.naturalOrder())))
+        .map(PaymentHistoryService::toTimelineEntry)
+        .toList();
+  }
+
+  private static List<LedgerEntry> toLedgerEntries(List<LedgerEntrySnapshot> ledgerEntries) {
+    return ledgerEntries.stream()
+        .sorted(
+            Comparator.comparing(
+                LedgerEntrySnapshot::createdAt, Comparator.nullsLast(Comparator.naturalOrder())))
+        .map(PaymentHistoryService::toLedgerEntry)
+        .toList();
+  }
+
+  private static List<Notification> toNotifications(List<NotificationSnapshot> notifications) {
+    return notifications.stream().map(PaymentHistoryService::toNotification).toList();
   }
 
   private static Header toHeader(PaymentHistorySnapshot snapshot, Instant asOf) {
-    boolean agentInitiated = snapshot.initiator() == PaymentInitiator.AGENT_TERMINAL;
-    UUID agentId = agentInitiated ? snapshot.agentId() : null;
-    UUID posTerminalId = agentInitiated ? snapshot.posTerminalId() : null;
-    String agentCommission = null;
-    if (agentInitiated) {
-      agentCommission =
-          snapshot.currentState() == PaymentState.COMPLETED
-              ? formatAmount(snapshot.agentCommission())
-              : NOT_CREDITED;
-    }
-
-    String billerReference = snapshot.billerReference();
-    if (billerReference == null || billerReference.isBlank()) {
-      billerReference = NOT_AVAILABLE;
-    }
-
     return new Header(
         snapshot.paymentReference(),
         snapshot.billerName(),
@@ -156,10 +154,35 @@ public class PaymentHistoryService {
         snapshot.initiator(),
         snapshot.createdAt(),
         maskPhone(snapshot.customerPhone()),
-        billerReference,
-        agentId,
-        posTerminalId,
-        agentCommission);
+        displayBillerReference(snapshot.billerReference()),
+        agentId(snapshot),
+        posTerminalId(snapshot),
+        agentCommission(snapshot));
+  }
+
+  private static UUID agentId(PaymentHistorySnapshot snapshot) {
+    return isAgentInitiated(snapshot) ? snapshot.agentId() : null;
+  }
+
+  private static UUID posTerminalId(PaymentHistorySnapshot snapshot) {
+    return isAgentInitiated(snapshot) ? snapshot.posTerminalId() : null;
+  }
+
+  private static String agentCommission(PaymentHistorySnapshot snapshot) {
+    if (!isAgentInitiated(snapshot)) {
+      return null;
+    }
+    return snapshot.currentState() == PaymentState.COMPLETED
+        ? formatAmount(snapshot.agentCommission())
+        : NOT_CREDITED;
+  }
+
+  private static boolean isAgentInitiated(PaymentHistorySnapshot snapshot) {
+    return snapshot.initiator() == PaymentInitiator.AGENT_TERMINAL;
+  }
+
+  private static String displayBillerReference(String billerReference) {
+    return billerReference == null || billerReference.isBlank() ? NOT_AVAILABLE : billerReference;
   }
 
   private static Hold toHold(HoldSnapshot hold) {
@@ -189,17 +212,22 @@ public class PaymentHistoryService {
   }
 
   private static Notification toNotification(NotificationSnapshot notification) {
-    List<NotificationAttemptSnapshot> attempts =
-        notification.attempts() == null ? List.of() : notification.attempts();
     return new Notification(
         notification.channel(),
         notification.finalStatus(),
-        attempts.stream()
-            .sorted(Comparator.comparingInt(NotificationAttemptSnapshot::attemptNumber))
-            .map(attempt ->
-                new NotificationAttempt(
-                    attempt.attemptNumber(), attempt.occurredAt(), attempt.status()))
-            .toList());
+        toNotificationAttempts(emptyIfNull(notification.attempts())));
+  }
+
+  private static List<NotificationAttempt> toNotificationAttempts(
+      List<NotificationAttemptSnapshot> attempts) {
+    return attempts.stream()
+        .sorted(Comparator.comparingInt(NotificationAttemptSnapshot::attemptNumber))
+        .map(PaymentHistoryService::toNotificationAttempt)
+        .toList();
+  }
+
+  private static NotificationAttempt toNotificationAttempt(NotificationAttemptSnapshot attempt) {
+    return new NotificationAttempt(attempt.attemptNumber(), attempt.occurredAt(), attempt.status());
   }
 
   private static String formatAmount(BigDecimal amount) {

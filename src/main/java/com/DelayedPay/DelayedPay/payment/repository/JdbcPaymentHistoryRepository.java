@@ -95,47 +95,60 @@ public class JdbcPaymentHistoryRepository implements PaymentHistoryRepository {
   @Override
   public Optional<PaymentHistorySnapshot> findByPaymentReferenceIgnoreCase(
       String paymentReference) {
+    return findBillPayment(paymentReference).map(this::toSnapshot);
+  }
+
+  private Optional<BillPaymentRow> findBillPayment(String paymentReference) {
     List<BillPaymentRow> rows =
         jdbcTemplate.query(
             FIND_BILL_PAYMENT_SQL, (rs, rowNum) -> mapBillPayment(rs), paymentReference);
-    if (rows.isEmpty()) {
-      return Optional.empty();
-    }
+    return rows.stream().findFirst();
+  }
 
-    BillPaymentRow row = rows.get(0);
+  private PaymentHistorySnapshot toSnapshot(BillPaymentRow row) {
     UUID transactionId = row.transactionId();
     HoldSnapshot hold = findHold(transactionId);
     List<StateTransitionSnapshot> timeline = findTimeline(transactionId);
     List<LedgerEntrySnapshot> ledgerEntries = findLedgerEntries(transactionId);
     List<NotificationSnapshot> notifications = findNotifications(transactionId);
+    PaymentInitiator initiator = resolveInitiator(row);
 
-    PaymentInitiator initiator =
-        row.agentId() != null ? PaymentInitiator.AGENT_TERMINAL : PaymentInitiator.CUSTOMER_APP;
-    UUID agentId = initiator == PaymentInitiator.AGENT_TERMINAL ? row.agentId() : null;
-    UUID posTerminalId = initiator == PaymentInitiator.AGENT_TERMINAL ? row.terminalId() : null;
-    BigDecimal agentCommission =
-        initiator == PaymentInitiator.AGENT_TERMINAL ? sumAgentCommission(ledgerEntries) : null;
+    return new PaymentHistorySnapshot(
+        row.paymentReference(),
+        row.billerName(),
+        row.principalAmount(),
+        row.feeAmount(),
+        row.totalAmount(),
+        row.state(),
+        row.updatedAt(),
+        initiator,
+        row.createdAt(),
+        row.customerPhone(),
+        row.billerReference(),
+        resolveAgentId(row, initiator),
+        resolvePosTerminalId(row, initiator),
+        resolveAgentCommission(initiator, ledgerEntries),
+        hold,
+        timeline,
+        ledgerEntries,
+        notifications);
+  }
 
-    return Optional.of(
-        new PaymentHistorySnapshot(
-            row.paymentReference(),
-            row.billerName(),
-            row.principalAmount(),
-            row.feeAmount(),
-            row.totalAmount(),
-            row.state(),
-            row.updatedAt(),
-            initiator,
-            row.createdAt(),
-            row.customerPhone(),
-            row.billerReference(),
-            agentId,
-            posTerminalId,
-            agentCommission,
-            hold,
-            timeline,
-            ledgerEntries,
-            notifications));
+  private static PaymentInitiator resolveInitiator(BillPaymentRow row) {
+    return row.agentId() != null ? PaymentInitiator.AGENT_TERMINAL : PaymentInitiator.CUSTOMER_APP;
+  }
+
+  private static UUID resolveAgentId(BillPaymentRow row, PaymentInitiator initiator) {
+    return initiator == PaymentInitiator.AGENT_TERMINAL ? row.agentId() : null;
+  }
+
+  private static UUID resolvePosTerminalId(BillPaymentRow row, PaymentInitiator initiator) {
+    return initiator == PaymentInitiator.AGENT_TERMINAL ? row.terminalId() : null;
+  }
+
+  private static BigDecimal resolveAgentCommission(
+      PaymentInitiator initiator, List<LedgerEntrySnapshot> ledgerEntries) {
+    return initiator == PaymentInitiator.AGENT_TERMINAL ? sumAgentCommission(ledgerEntries) : null;
   }
 
   private static BillPaymentRow mapBillPayment(ResultSet rs) throws SQLException {
@@ -157,80 +170,91 @@ public class JdbcPaymentHistoryRepository implements PaymentHistoryRepository {
 
   private HoldSnapshot findHold(UUID transactionId) {
     List<HoldSnapshot> holds =
-        jdbcTemplate.query(
-            FIND_HOLD_SQL,
-            (rs, rowNum) ->
-                new HoldSnapshot(
-                    HoldStatus.valueOf(rs.getString("status")),
-                    rs.getBigDecimal("amount"),
-                    getInstant(rs, "created_at"),
-                    getInstant(rs, "resolved_at")),
-            transactionId);
+        jdbcTemplate.query(FIND_HOLD_SQL, (rs, rowNum) -> mapHold(rs), transactionId);
     return holds.isEmpty() ? null : holds.get(0);
+  }
+
+  private static HoldSnapshot mapHold(ResultSet rs) throws SQLException {
+    return new HoldSnapshot(
+        HoldStatus.valueOf(rs.getString("status")),
+        rs.getBigDecimal("amount"),
+        getInstant(rs, "created_at"),
+        getInstant(rs, "resolved_at"));
   }
 
   private List<StateTransitionSnapshot> findTimeline(UUID transactionId) {
     return jdbcTemplate.query(
-        FIND_TIMELINE_SQL,
-        (rs, rowNum) -> {
-          String fromState = rs.getString("from_state");
-          return new StateTransitionSnapshot(
-              fromState == null ? null : PaymentState.valueOf(fromState),
-              PaymentState.valueOf(rs.getString("to_state")),
-              getInstant(rs, "occurred_at"),
-              rs.getString("trigger"),
-              rs.getString("reason"));
-        },
-        transactionId);
+        FIND_TIMELINE_SQL, (rs, rowNum) -> mapStateTransition(rs), transactionId);
+  }
+
+  private static StateTransitionSnapshot mapStateTransition(ResultSet rs) throws SQLException {
+    String fromState = rs.getString("from_state");
+    return new StateTransitionSnapshot(
+        fromState == null ? null : PaymentState.valueOf(fromState),
+        PaymentState.valueOf(rs.getString("to_state")),
+        getInstant(rs, "occurred_at"),
+        rs.getString("trigger"),
+        rs.getString("reason"));
   }
 
   private List<LedgerEntrySnapshot> findLedgerEntries(UUID transactionId) {
     return jdbcTemplate.query(
-        FIND_LEDGER_ENTRIES_SQL,
-        (rs, rowNum) ->
-            new LedgerEntrySnapshot(
-                rs.getObject("entry_id", UUID.class),
-                rs.getString("type"),
-                EntryDirection.valueOf(rs.getString("direction")),
-                rs.getBigDecimal("amount"),
-                rs.getObject("account_id", UUID.class),
-                getInstant(rs, "created_at")),
-        transactionId,
-        transactionId);
+        FIND_LEDGER_ENTRIES_SQL, (rs, rowNum) -> mapLedgerEntry(rs), transactionId, transactionId);
+  }
+
+  private static LedgerEntrySnapshot mapLedgerEntry(ResultSet rs) throws SQLException {
+    return new LedgerEntrySnapshot(
+        rs.getObject("entry_id", UUID.class),
+        rs.getString("type"),
+        EntryDirection.valueOf(rs.getString("direction")),
+        rs.getBigDecimal("amount"),
+        rs.getObject("account_id", UUID.class),
+        getInstant(rs, "created_at"));
   }
 
   private List<NotificationSnapshot> findNotifications(UUID transactionId) {
     return jdbcTemplate.query(
-        FIND_NOTIFICATIONS_SQL,
-        (rs, rowNum) -> {
-          NotificationChannel channel = NotificationChannel.valueOf(rs.getString("channel"));
-          NotificationStatus finalStatus = NotificationStatus.valueOf(rs.getString("status"));
-          int attemptCount = rs.getInt("attempts");
-          Instant lastAttemptAt = getInstant(rs, "last_attempt_at");
-          return new NotificationSnapshot(
-              channel, finalStatus, buildAttempts(attemptCount, finalStatus, lastAttemptAt));
-        },
-        transactionId);
+        FIND_NOTIFICATIONS_SQL, (rs, rowNum) -> mapNotification(rs), transactionId);
   }
 
+  private static NotificationSnapshot mapNotification(ResultSet rs) throws SQLException {
+    NotificationChannel channel = NotificationChannel.valueOf(rs.getString("channel"));
+    NotificationStatus finalStatus = NotificationStatus.valueOf(rs.getString("status"));
+    int attemptCount = rs.getInt("attempts");
+    Instant lastAttemptAt = getInstant(rs, "last_attempt_at");
+    return new NotificationSnapshot(
+        channel, finalStatus, buildAttempts(attemptCount, finalStatus, lastAttemptAt));
+  }
+
+  /**
+   * Builds the per-attempt notification history from the aggregate {@code attempts} and {@code
+   * last_attempt_at} columns. The schema does not persist individual attempt timestamps, so all
+   * attempts share the last-attempt timestamp and their statuses are inferred from the final
+   * status.
+   */
   private static List<NotificationAttemptSnapshot> buildAttempts(
       int attemptCount, NotificationStatus finalStatus, Instant lastAttemptAt) {
     List<NotificationAttemptSnapshot> attempts = new ArrayList<>();
     for (int attemptNumber = 1; attemptNumber <= attemptCount; attemptNumber++) {
-      NotificationStatus status;
-      if (finalStatus == NotificationStatus.DELIVERED) {
-        status =
-            attemptNumber == attemptCount
-                ? NotificationStatus.DELIVERED
-                : NotificationStatus.UNDELIVERED;
-      } else if (finalStatus == NotificationStatus.UNDELIVERED) {
-        status = NotificationStatus.UNDELIVERED;
-      } else {
-        status = NotificationStatus.PENDING;
-      }
-      attempts.add(new NotificationAttemptSnapshot(attemptNumber, lastAttemptAt, status));
+      attempts.add(
+          new NotificationAttemptSnapshot(
+              attemptNumber,
+              lastAttemptAt,
+              attemptStatus(attemptNumber, attemptCount, finalStatus)));
     }
     return attempts;
+  }
+
+  private static NotificationStatus attemptStatus(
+      int attemptNumber, int attemptCount, NotificationStatus finalStatus) {
+    if (finalStatus == NotificationStatus.DELIVERED) {
+      return attemptNumber == attemptCount
+          ? NotificationStatus.DELIVERED
+          : NotificationStatus.UNDELIVERED;
+    }
+    return finalStatus == NotificationStatus.UNDELIVERED
+        ? NotificationStatus.UNDELIVERED
+        : NotificationStatus.PENDING;
   }
 
   private static BigDecimal sumAgentCommission(List<LedgerEntrySnapshot> ledgerEntries) {
