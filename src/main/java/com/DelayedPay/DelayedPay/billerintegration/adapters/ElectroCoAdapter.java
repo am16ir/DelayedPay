@@ -8,12 +8,14 @@ import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentRequest;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 import com.DelayedPay.DelayedPay.shared.interfaces.BillerAdapter;
 import java.math.BigDecimal;
+import java.net.SocketTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 @Component("ELECTROCO")
 public class ElectroCoAdapter implements BillerAdapter {
@@ -95,13 +97,45 @@ public class ElectroCoAdapter implements BillerAdapter {
     } catch (ResourceAccessException e) {
       return new BillerPaymentResponse(
           "UNKNOWN", null, "BILLER_TIMEOUT", "ElectroCo did not respond within timeout");
+    } catch (RestClientException e) {
+      if (isTimeout(e)) {
+        return new BillerPaymentResponse(
+            "UNKNOWN", null, "BILLER_TIMEOUT", "ElectroCo did not respond within timeout");
+      }
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "BILLER_COMMUNICATION_ERROR", "ElectroCo communication error");
     }
   }
 
   @Override
   public BillerPaymentResponse checkStatus(String paymentReference) {
-    return new BillerPaymentResponse(
-        "UNKNOWN", null, "STATUS_CHECK_PENDING", "ElectroCo status check not yet settled");
+    try {
+      ElectroCoPaymentResponse response =
+          restClient
+              .get()
+              .uri(baseUrl + "/api/v1/payments/{reference}", paymentReference)
+              .accept(MediaType.APPLICATION_JSON)
+              .retrieve()
+              .body(ElectroCoPaymentResponse.class);
+
+      if (response == null || response.status() == null) {
+        return new BillerPaymentResponse(
+            "UNKNOWN", null, "EMPTY_STATUS", "Empty status from ElectroCo");
+      }
+      if ("PAID".equalsIgnoreCase(response.status())) {
+        return new BillerPaymentResponse("COMPLETED", response.billerTransactionId(), null, null);
+      }
+      if ("FAILED".equalsIgnoreCase(response.status())
+          || "REJECTED".equalsIgnoreCase(response.status())) {
+        return new BillerPaymentResponse(
+            "FAILED", null, "BILL_REJECTED", "ElectroCo payment failed");
+      }
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "STATUS_PENDING", "Status: " + response.status());
+    } catch (RestClientException e) {
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "STATUS_CHECK_FAILED", "Could not verify ElectroCo status");
+    }
   }
 
   @Override
@@ -115,6 +149,17 @@ public class ElectroCoAdapter implements BillerAdapter {
     } catch (Exception ignored) {
       return null;
     }
+  }
+
+  private boolean isTimeout(Throwable ex) {
+    Throwable current = ex;
+    while (current != null) {
+      if (current instanceof SocketTimeoutException) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
   }
 
   private record ElectroCoInquiryResponse(String meterNumber, BigDecimal amount, String status) {}
