@@ -5,12 +5,12 @@ import java.math.BigDecimal;
 
 public interface PaymentSettlementPort {
 
-    @FunctionalInterface
-    interface CommissionPort {
-        BigDecimal resolveCommission(BigDecimal feeAmount);
-    }
+  @FunctionalInterface
+  interface CommissionPort {
+    BigDecimal resolveCommission(BigDecimal feeAmount);
+  }
 
-    void settleCompleted(PaymentRecord payment);
+  void settleCompleted(PaymentRecord payment);
 
-    void settleRefused(PaymentRecord payment, String reasonCode, String details);
+  void settleRefused(PaymentRecord payment, String reasonCode, String details);
 }

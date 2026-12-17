@@ -1,30 +1,55 @@
 package com.DelayedPay.DelayedPay.payment.retry.adapter;
 
 import com.DelayedPay.DelayedPay.accounts.service.WalletOperations;
+import com.DelayedPay.DelayedPay.payment.retry.domain.RetryPolicy;
 import com.DelayedPay.DelayedPay.payment.retry.port.PaymentRetryStore.PaymentRecord;
 import com.DelayedPay.DelayedPay.payment.retry.port.PaymentSettlementPort;
+import java.math.BigDecimal;
+import java.util.Objects;
 
 public class WalletPaymentSettlementAdapter implements PaymentSettlementPort {
 
-    public static final String ACTOR_ID = "retry-scheduler";
-    public static final String ACTOR_COMPONENT = "payment-retry";
+  public static final String ACTOR_ID = "retry-scheduler";
+  public static final String ACTOR_COMPONENT = "payment-retry";
 
-    private final WalletOperations walletOperations;
-    private final CommissionPort commissionPort;
+  private final WalletOperations walletOperations;
+  private final CommissionPort commissionPort;
 
-    public WalletPaymentSettlementAdapter(
-            WalletOperations walletOperations, CommissionPort commissionPort) {
-        this.walletOperations = walletOperations;
-        this.commissionPort = commissionPort;
+  public WalletPaymentSettlementAdapter(
+      WalletOperations walletOperations, CommissionPort commissionPort) {
+    this.walletOperations = walletOperations;
+    this.commissionPort = commissionPort;
+  }
+
+  @Override
+  public void settleCompleted(PaymentRecord payment) {
+    Objects.requireNonNull(payment, "payment must not be null");
+    walletOperations.captureHold(
+        payment.transactionId(),
+        payment.principalAmount(),
+        payment.feeAmount(),
+        ACTOR_ID,
+        ACTOR_COMPONENT);
+
+    if (payment.isAgentTerminal()
+        && payment.feeAmount() != null
+        && payment.feeAmount().compareTo(BigDecimal.ZERO) > 0) {
+      BigDecimal commission = commissionPort.resolveCommission(payment.feeAmount());
+      if (commission != null && commission.compareTo(BigDecimal.ZERO) > 0) {
+        walletOperations.creditCommission(
+            payment.accountId(), payment.transactionId(), commission, ACTOR_ID, ACTOR_COMPONENT);
+      }
     }
+  }
 
-    @Override
-    public void settleCompleted(PaymentRecord payment) {
-        throw new UnsupportedOperationException("TODO: RED skeleton");
-    }
-
-    @Override
-    public void settleRefused(PaymentRecord payment, String reasonCode, String details) {
-        throw new UnsupportedOperationException("TODO: RED skeleton");
-    }
+  @Override
+  public void settleRefused(PaymentRecord payment, String reasonCode, String details) {
+    Objects.requireNonNull(payment, "payment must not be null");
+    walletOperations.releaseHold(
+        payment.transactionId(),
+        reasonCode,
+        RetryPolicy.truncate(details, RetryPolicy.MAX_REASON_LENGTH),
+        ACTOR_ID,
+        ACTOR_COMPONENT);
+  }
 }

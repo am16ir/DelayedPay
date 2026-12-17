@@ -23,130 +23,130 @@ import org.springframework.beans.factory.ObjectProvider;
 
 class WalletPaymentSettlementAdapterTest {
 
-    private static final Instant NOW = Instant.parse("2026-12-17T20:00:00Z");
+  private static final Instant NOW = Instant.parse("2026-12-17T20:00:00Z");
 
-    @Test
-    void settleCompleted_walletPayment_capturesHoldAndNeverCallsCommissionPort() {
-        WalletOperations walletOps = mock(WalletOperations.class);
-        CommissionPort commissionPort = mock(CommissionPort.class);
-        WalletPaymentSettlementAdapter adapter =
-                new WalletPaymentSettlementAdapter(walletOps, commissionPort);
-        PaymentRecord payment = payment("WALLET", "100.00", "5.00");
+  @Test
+  void settleCompleted_walletPayment_capturesHoldAndNeverCallsCommissionPort() {
+    WalletOperations walletOps = mock(WalletOperations.class);
+    CommissionPort commissionPort = mock(CommissionPort.class);
+    WalletPaymentSettlementAdapter adapter =
+        new WalletPaymentSettlementAdapter(walletOps, commissionPort);
+    PaymentRecord payment = payment("WALLET", "100.00", "5.00");
 
-        adapter.settleCompleted(payment);
+    adapter.settleCompleted(payment);
 
-        verify(walletOps)
-                .captureHold(
-                        eq(payment.transactionId()),
-                        eq(new BigDecimal("100.00")),
-                        eq(new BigDecimal("5.00")),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_ID),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
-        verifyNoInteractions(commissionPort);
-        verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
-        verify(walletOps, never()).releaseHold(any(), any(), any(), any(), any());
-    }
+    verify(walletOps)
+        .captureHold(
+            eq(payment.transactionId()),
+            eq(new BigDecimal("100.00")),
+            eq(new BigDecimal("5.00")),
+            eq(WalletPaymentSettlementAdapter.ACTOR_ID),
+            eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
+    verifyNoInteractions(commissionPort);
+    verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
+    verify(walletOps, never()).releaseHold(any(), any(), any(), any(), any());
+  }
 
-    @Test
-    void settleCompleted_posTerminalWithZeroFee_skipsCommissionCompletely() {
-        WalletOperations walletOps = mock(WalletOperations.class);
-        CommissionPort commissionPort = mock(CommissionPort.class);
-        WalletPaymentSettlementAdapter adapter =
-                new WalletPaymentSettlementAdapter(walletOps, commissionPort);
-        PaymentRecord payment = payment("POS_TERMINAL", "100.00", "0.00");
+  @Test
+  void settleCompleted_posTerminalWithZeroFee_skipsCommissionCompletely() {
+    WalletOperations walletOps = mock(WalletOperations.class);
+    CommissionPort commissionPort = mock(CommissionPort.class);
+    WalletPaymentSettlementAdapter adapter =
+        new WalletPaymentSettlementAdapter(walletOps, commissionPort);
+    PaymentRecord payment = payment("POS_TERMINAL", "100.00", "0.00");
 
-        adapter.settleCompleted(payment);
+    adapter.settleCompleted(payment);
 
-        verify(walletOps)
-                .captureHold(
-                        eq(payment.transactionId()),
-                        eq(new BigDecimal("100.00")),
-                        eq(new BigDecimal("0.00")),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_ID),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
-        verifyNoInteractions(commissionPort);
-        verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
-    }
+    verify(walletOps)
+        .captureHold(
+            eq(payment.transactionId()),
+            eq(new BigDecimal("100.00")),
+            eq(new BigDecimal("0.00")),
+            eq(WalletPaymentSettlementAdapter.ACTOR_ID),
+            eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
+    verifyNoInteractions(commissionPort);
+    verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
+  }
 
-    @Test
-    void settleCompleted_posTerminalWithPositiveFee_creditsCommission() {
-        WalletOperations walletOps = mock(WalletOperations.class);
-        CommissionPort commissionPort = mock(CommissionPort.class);
-        when(commissionPort.resolveCommission(new BigDecimal("10.00")))
-                .thenReturn(new BigDecimal("2.50"));
-        WalletPaymentSettlementAdapter adapter =
-                new WalletPaymentSettlementAdapter(walletOps, commissionPort);
-        PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
+  @Test
+  void settleCompleted_posTerminalWithPositiveFee_creditsCommission() {
+    WalletOperations walletOps = mock(WalletOperations.class);
+    CommissionPort commissionPort = mock(CommissionPort.class);
+    when(commissionPort.resolveCommission(new BigDecimal("10.00")))
+        .thenReturn(new BigDecimal("2.50"));
+    WalletPaymentSettlementAdapter adapter =
+        new WalletPaymentSettlementAdapter(walletOps, commissionPort);
+    PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
 
-        adapter.settleCompleted(payment);
+    adapter.settleCompleted(payment);
 
-        verify(walletOps)
-                .captureHold(
-                        eq(payment.transactionId()),
-                        eq(new BigDecimal("100.00")),
-                        eq(new BigDecimal("10.00")),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_ID),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
-        verify(commissionPort).resolveCommission(new BigDecimal("10.00"));
-        verify(walletOps)
-                .creditCommission(
-                        eq(payment.accountId()),
-                        eq(payment.transactionId()),
-                        eq(new BigDecimal("2.50")),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_ID),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
-    }
+    verify(walletOps)
+        .captureHold(
+            eq(payment.transactionId()),
+            eq(new BigDecimal("100.00")),
+            eq(new BigDecimal("10.00")),
+            eq(WalletPaymentSettlementAdapter.ACTOR_ID),
+            eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
+    verify(commissionPort).resolveCommission(new BigDecimal("10.00"));
+    verify(walletOps)
+        .creditCommission(
+            eq(payment.accountId()),
+            eq(payment.transactionId()),
+            eq(new BigDecimal("2.50")),
+            eq(WalletPaymentSettlementAdapter.ACTOR_ID),
+            eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
+  }
 
-    @Test
-    void settleRefused_releasesHoldWithoutCaptureOrCommission() {
-        WalletOperations walletOps = mock(WalletOperations.class);
-        CommissionPort commissionPort = mock(CommissionPort.class);
-        WalletPaymentSettlementAdapter adapter =
-                new WalletPaymentSettlementAdapter(walletOps, commissionPort);
-        PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
+  @Test
+  void settleRefused_releasesHoldWithoutCaptureOrCommission() {
+    WalletOperations walletOps = mock(WalletOperations.class);
+    CommissionPort commissionPort = mock(CommissionPort.class);
+    WalletPaymentSettlementAdapter adapter =
+        new WalletPaymentSettlementAdapter(walletOps, commissionPort);
+    PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
 
-        adapter.settleRefused(payment, "BILLER_REFUSED", "declined by biller");
+    adapter.settleRefused(payment, "BILLER_REFUSED", "declined by biller");
 
-        verify(walletOps)
-                .releaseHold(
-                        eq(payment.transactionId()),
-                        eq("BILLER_REFUSED"),
-                        eq("declined by biller"),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_ID),
-                        eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
-        verify(walletOps, never()).captureHold(any(), any(), any(), any(), any());
-        verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
-        verifyNoInteractions(commissionPort);
-    }
+    verify(walletOps)
+        .releaseHold(
+            eq(payment.transactionId()),
+            eq("BILLER_REFUSED"),
+            eq("declined by biller"),
+            eq(WalletPaymentSettlementAdapter.ACTOR_ID),
+            eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
+    verify(walletOps, never()).captureHold(any(), any(), any(), any(), any());
+    verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
+    verifyNoInteractions(commissionPort);
+  }
 
-    @SuppressWarnings("unchecked")
-    @Test
-    void defaultCommissionPort_throwsIllegalStateExceptionWhenFeeConfigProviderMissing() {
-        ObjectProvider<FeeConfigProvider> provider = mock(ObjectProvider.class);
-        when(provider.getIfAvailable()).thenReturn(null);
-        CommissionPort commissionPort = new PaymentRetryConfig().commissionPort(provider);
+  @SuppressWarnings("unchecked")
+  @Test
+  void defaultCommissionPort_throwsIllegalStateExceptionWhenFeeConfigProviderMissing() {
+    ObjectProvider<FeeConfigProvider> provider = mock(ObjectProvider.class);
+    when(provider.getIfAvailable()).thenReturn(null);
+    CommissionPort commissionPort = new PaymentRetryConfig().commissionPort(provider);
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> commissionPort.resolveCommission(new BigDecimal("5.00")));
-    }
+    assertThrows(
+        IllegalStateException.class,
+        () -> commissionPort.resolveCommission(new BigDecimal("5.00")));
+  }
 
-    private static PaymentRecord payment(String accountType, String principal, String fee) {
-        BigDecimal p = new BigDecimal(principal);
-        BigDecimal f = new BigDecimal(fee);
-        return new PaymentRecord(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                accountType,
-                "ELECTROCO",
-                "PAY-200",
-                "01012345678",
-                null,
-                p,
-                f,
-                p.add(f),
-                PaymentState.UNKNOWN,
-                NOW,
-                0);
-    }
+  private static PaymentRecord payment(String accountType, String principal, String fee) {
+    BigDecimal p = new BigDecimal(principal);
+    BigDecimal f = new BigDecimal(fee);
+    return new PaymentRecord(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        accountType,
+        "ELECTROCO",
+        "PAY-200",
+        "01012345678",
+        null,
+        p,
+        f,
+        p.add(f),
+        PaymentState.UNKNOWN,
+        NOW,
+        0);
+  }
 }

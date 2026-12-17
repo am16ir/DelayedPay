@@ -5,4 +5,4 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record PaymentResolvedEvent(
-        String paymentReference, UUID transactionId, PaymentState finalState, Instant resolvedAt) {}
+    String paymentReference, UUID transactionId, PaymentState finalState, Instant resolvedAt) {}

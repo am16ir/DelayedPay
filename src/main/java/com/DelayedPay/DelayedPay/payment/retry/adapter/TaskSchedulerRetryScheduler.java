@@ -2,6 +2,7 @@ package com.DelayedPay.DelayedPay.payment.retry.adapter;
 
 import com.DelayedPay.DelayedPay.payment.retry.port.RetrySchedulerPort;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import org.springframework.scheduling.TaskScheduler;
@@ -12,25 +13,59 @@ import org.springframework.scheduling.TaskScheduler;
  */
 public class TaskSchedulerRetryScheduler implements RetrySchedulerPort {
 
-    private final TaskScheduler taskScheduler;
-    private final ConcurrentHashMap<String, ScheduledFuture<?>> tasks = new ConcurrentHashMap<>();
+  private final TaskScheduler taskScheduler;
+  private final ConcurrentHashMap<String, ScheduledFuture<?>> tasks = new ConcurrentHashMap<>();
 
-    public TaskSchedulerRetryScheduler(TaskScheduler taskScheduler) {
-        this.taskScheduler = taskScheduler;
-    }
+  public TaskSchedulerRetryScheduler(TaskScheduler taskScheduler) {
+    this.taskScheduler = taskScheduler;
+  }
 
-    @Override
-    public void schedule(String paymentReference, int attemptNumber, Instant runAt, Runnable task) {
-        throw new UnsupportedOperationException("TODO: RED skeleton");
-    }
+  @Override
+  public void schedule(String paymentReference, int attemptNumber, Instant runAt, Runnable task) {
+    Objects.requireNonNull(paymentReference, "paymentReference must not be null");
+    Objects.requireNonNull(runAt, "runAt must not be null");
+    Objects.requireNonNull(task, "task must not be null");
 
-    @Override
-    public void cancel(String paymentReference) {
-        throw new UnsupportedOperationException("TODO: RED skeleton");
+    synchronized (tasks) {
+      cancel(paymentReference);
+      ScheduledFuture<?>[] holder = new ScheduledFuture<?>[1];
+      ScheduledFuture<?> future =
+          taskScheduler.schedule(
+              () -> {
+                try {
+                  task.run();
+                } finally {
+                  ScheduledFuture<?> current = holder[0];
+                  if (current != null) {
+                    tasks.remove(paymentReference, current);
+                  }
+                }
+              },
+              runAt);
+      holder[0] = future;
+      if (future != null && !future.isDone()) {
+        tasks.put(paymentReference, future);
+      }
     }
+  }
 
-    @Override
-    public boolean hasScheduledTask(String paymentReference) {
-        throw new UnsupportedOperationException("TODO: RED skeleton");
+  @Override
+  public void cancel(String paymentReference) {
+    if (paymentReference == null) {
+      return;
     }
+    ScheduledFuture<?> future = tasks.remove(paymentReference);
+    if (future != null) {
+      future.cancel(false);
+    }
+  }
+
+  @Override
+  public boolean hasScheduledTask(String paymentReference) {
+    if (paymentReference == null) {
+      return false;
+    }
+    ScheduledFuture<?> future = tasks.get(paymentReference);
+    return future != null && !future.isDone() && !future.isCancelled();
+  }
 }
