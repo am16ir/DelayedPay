@@ -1,4 +1,3 @@
-
 package com.DelayedPay.DelayedPay.notifications.listener;
 
 import com.DelayedPay.DelayedPay.notifications.domain.NotificationEventType;
@@ -13,29 +12,23 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 public class PaymentNotificationListener {
 
-    private final NotificationService notificationService;
+  private final NotificationService notificationService;
 
-    public PaymentNotificationListener(NotificationService notificationService) {
-        this.notificationService = notificationService;
-    }
+  public PaymentNotificationListener(NotificationService notificationService) {
+    this.notificationService = notificationService;
+  }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handlePaymentCompleted(PaymentCompletedEvent event) {
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void handlePaymentCompleted(PaymentCompletedEvent event) {
+    UUID transactionId = UUID.fromString(event.transactionId());
 
-        UUID transactionId = UUID.fromString(event.transactionId());
+    notificationService.createNotifications(transactionId, NotificationEventType.PAYMENT_COMPLETED);
+  }
 
-        notificationService.createNotifications(
-                transactionId,
-                NotificationEventType.PAYMENT_COMPLETED);
-    }
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void handlePaymentFailed(PaymentFailedEvent event) {
+    UUID transactionId = UUID.fromString(event.transactionId());
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handlePaymentFailed(PaymentFailedEvent event) {
-
-        UUID transactionId = UUID.fromString(event.transactionId());
-
-        notificationService.createNotifications(
-                transactionId,
-                NotificationEventType.PAYMENT_FAILED);
-    }
+    notificationService.createNotifications(transactionId, NotificationEventType.PAYMENT_FAILED);
+  }
 }

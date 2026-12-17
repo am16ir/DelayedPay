@@ -1,4 +1,3 @@
 package com.DelayedPay.DelayedPay.notifications.service;
 
-public class NotificationMessage {
-}
+public record NotificationMessage(String recipient, String title, String body) {}

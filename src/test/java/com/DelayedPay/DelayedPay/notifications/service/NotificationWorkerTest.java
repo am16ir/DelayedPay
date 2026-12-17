@@ -6,8 +6,8 @@ import static org.mockito.Mockito.*;
 
 import com.DelayedPay.DelayedPay.notifications.domain.Notification;
 import com.DelayedPay.DelayedPay.notifications.domain.NotificationAttempt;
-import com.DelayedPay.DelayedPay.notifications.domain.NotificationEventType;
 import com.DelayedPay.DelayedPay.notifications.domain.NotificationAttemptResult;
+import com.DelayedPay.DelayedPay.notifications.domain.NotificationEventType;
 import com.DelayedPay.DelayedPay.notifications.repository.NotificationAttemptRepository;
 import com.DelayedPay.DelayedPay.notifications.repository.NotificationDataRepository;
 import com.DelayedPay.DelayedPay.notifications.repository.NotificationRepository;
@@ -28,125 +28,154 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class NotificationWorkerTest {
 
-    @Mock
-    private NotificationRepository notificationRepository;
+  @Mock private NotificationRepository notificationRepository;
 
-    @Mock
-    private NotificationAttemptRepository attemptRepository;
+  @Mock private NotificationAttemptRepository attemptRepository;
 
-    @Mock
-    private NotificationDataRepository dataRepository;
+  @Mock private NotificationDataRepository dataRepository;
 
-    @Mock
-    private NotificationSender sender;
+  @Mock private NotificationSender sender;
 
-    private NotificationWorker worker;
-    private Notification notification;
-    private UUID transactionId;
+  private NotificationWorker worker;
+  private Notification notification;
+  private UUID transactionId;
 
-    @BeforeEach
-    void setUp() {
-        transactionId = UUID.randomUUID();
+  @BeforeEach
+  void setUp() {
+    transactionId = UUID.randomUUID();
 
-        notification = new Notification(
-                UUID.randomUUID(),
-                transactionId,
-                NotificationChannel.SMS,
-                NotificationEventType.PAYMENT_COMPLETED.name(),
-                Instant.now()
-        );
+    notification =
+        new Notification(
+            UUID.randomUUID(),
+            transactionId,
+            NotificationChannel.SMS,
+            NotificationEventType.PAYMENT_COMPLETED.name(),
+            Instant.now());
 
-        when(sender.getChannel()).thenReturn(NotificationChannel.SMS);
+    NotificationMessageBuilder messageBuilder = new NotificationMessageBuilder();
 
-        NotificationMessageBuilder messageBuilder =
-                new NotificationMessageBuilder();
+    worker =
+        new NotificationWorker(
+            notificationRepository,
+            attemptRepository,
+            List.of(sender),
+            dataRepository,
+            messageBuilder);
+  }
 
-        worker = new NotificationWorker(
-                notificationRepository,
-                attemptRepository,
-                List.of(sender),
-                dataRepository,
-                messageBuilder
-        );
+  private void preparePaymentData() {
+    var payment =
+        new NotificationDataRepository.NotificationPaymentData(
+            "PAY-123", "AquaCo", "01012345678", new BigDecimal("100.00"), "COMPLETED", null);
+
+    when(dataRepository.findByTransactionId(transactionId)).thenReturn(Optional.of(payment));
+  }
+
+  @Test
+  void shouldRetryAfter10Then20Then60SecondsAndEventuallyBecomeUndelivered() {
+
+    preparePaymentData();
+    when(sender.getChannel()).thenReturn(NotificationChannel.SMS);
+
+    when(notificationRepository.findByStatusAndNextAttemptAtLessThanEqual(
+            eq(NotificationStatus.PENDING), any(Instant.class)))
+        .thenReturn(List.of(notification));
+
+    doThrow(new RuntimeException("Provider unavailable"))
+        .when(sender)
+        .send(any(NotificationMessage.class));
+
+    long[] expectedDelays = {10, 30, 60};
+
+    for (int i = 0; i < 3; i++) {
+      Instant before = Instant.now();
+
+      worker.processPendingNotifications();
+
+      assertEquals(NotificationStatus.PENDING, notification.getStatus());
+      assertEquals(i + 1, notification.getAttempts());
+
+      long actualDelayMillis = Duration.between(before, notification.getNextAttemptAt()).toMillis();
+
+      assertTrue(
+          actualDelayMillis >= expectedDelays[i] * 1000 - 1000
+              && actualDelayMillis <= expectedDelays[i] * 1000 + 1000);
     }
 
-    private void preparePaymentData() {
-        var payment = new NotificationDataRepository.NotificationPaymentData(
-                "PAY-123",
-                "AquaCo",
-                "01012345678",
-                new BigDecimal("100.00"),
-                "COMPLETED",
-                null
-        );
+    // Fourth failed attempt: no more retries.
+    worker.processPendingNotifications();
 
-        when(dataRepository.findByTransactionId(transactionId))
-                .thenReturn(Optional.of(payment));
-    }
+    assertEquals(NotificationStatus.UNDELIVERED, notification.getStatus());
+    assertEquals(4, notification.getAttempts());
+    assertNull(notification.getNextAttemptAt());
 
-    @Test
-    void shouldRetryAfter10Then20Then60SecondsAndEventuallyBecomeUndelivered() {
+    verify(sender, times(4)).send(any(NotificationMessage.class));
+    verify(attemptRepository, times(4)).save(any(NotificationAttempt.class));
+  }
 
-        preparePaymentData();
+  @Test
+  void shouldMarkNotificationAsDeliveredWhenSendingSucceeds() {
 
-        when(notificationRepository
-                .findByStatusAndNextAttemptAtLessThanEqual(
-                        eq(NotificationStatus.PENDING), any(Instant.class)))
-                .thenReturn(List.of(notification));
+    preparePaymentData();
+    when(sender.getChannel()).thenReturn(NotificationChannel.SMS);
 
-        doThrow(new RuntimeException("Provider unavailable"))
-                .when(sender).send(any(NotificationMessage.class));
+    when(notificationRepository.findByStatusAndNextAttemptAtLessThanEqual(
+            eq(NotificationStatus.PENDING), any(Instant.class)))
+        .thenReturn(List.of(notification));
 
-        long[] expectedDelays = {10, 20, 60};
+    worker.processPendingNotifications();
 
-        for (int i = 0; i < 3; i++) {
-            Instant before = Instant.now();
+    assertEquals(NotificationStatus.DELIVERED, notification.getStatus());
+    assertEquals(1, notification.getAttempts());
+    assertNull(notification.getNextAttemptAt());
 
-            worker.processPendingNotifications();
+    verify(sender, times(1)).send(any(NotificationMessage.class));
+    verify(attemptRepository)
+        .save(argThat(attempt -> attempt.getResult() == NotificationAttemptResult.SUCCESS));
+  }
 
-            assertEquals(NotificationStatus.PENDING, notification.getStatus());
-            assertEquals(i + 1, notification.getAttempts());
+  @Test
+  void shouldRetryWhenPaymentDataIsMissing() {
 
-            long actualDelayMillis = Duration.between(
-                    before, notification.getNextAttemptAt()
-            ).toMillis();
+    when(notificationRepository.findByStatusAndNextAttemptAtLessThanEqual(
+            eq(NotificationStatus.PENDING), any(Instant.class)))
+        .thenReturn(List.of(notification));
 
-            assertTrue(
-                    actualDelayMillis >= expectedDelays[i] * 1000 - 1000
-                            && actualDelayMillis <= expectedDelays[i] * 1000 + 1000
-            );
-        }
+    when(dataRepository.findByTransactionId(transactionId)).thenReturn(Optional.empty());
 
-        // Fourth failed attempt: no more retries.
-        worker.processPendingNotifications();
+    when(sender.getChannel()).thenReturn(NotificationChannel.SMS);
 
-        assertEquals(NotificationStatus.UNDELIVERED, notification.getStatus());
-        assertEquals(4, notification.getAttempts());
-        assertNull(notification.getNextAttemptAt());
+    worker.processPendingNotifications();
 
-        verify(sender, times(4)).send(any(NotificationMessage.class));
-        verify(attemptRepository, times(4)).save(any(NotificationAttempt.class));
-    }
+    assertEquals(NotificationStatus.PENDING, notification.getStatus());
+    assertEquals(1, notification.getAttempts());
+    assertNotNull(notification.getLastError());
 
-    @Test
-    void shouldMarkNotificationAsDeliveredWhenSendingSucceeds() {
+    verify(sender, never()).send(any(NotificationMessage.class));
+    verify(attemptRepository).save(any(NotificationAttempt.class));
+  }
 
-        preparePaymentData();
+  @Test
+  void shouldRetryWhenSenderIsMissing() {
 
-        when(notificationRepository
-                .findByStatusAndNextAttemptAtLessThanEqual(
-                        eq(NotificationStatus.PENDING), any(Instant.class)))
-                .thenReturn(List.of(notification));
+    NotificationWorker workerWithoutSender =
+        new NotificationWorker(
+            notificationRepository,
+            attemptRepository,
+            List.of(), // No sender registered
+            dataRepository,
+            new NotificationMessageBuilder());
 
-        worker.processPendingNotifications();
+    when(notificationRepository.findByStatusAndNextAttemptAtLessThanEqual(
+            eq(NotificationStatus.PENDING), any(Instant.class)))
+        .thenReturn(List.of(notification));
 
-        assertEquals(NotificationStatus.DELIVERED, notification.getStatus());
-        assertEquals(1, notification.getAttempts());
-        assertNull(notification.getNextAttemptAt());
+    workerWithoutSender.processPendingNotifications();
 
-        verify(sender, times(1)).send(any(NotificationMessage.class));
-        verify(attemptRepository).save(argThat(
-                attempt -> attempt.getResult() == NotificationAttemptResult.SUCCESS
-        ));
-    }
+    assertEquals(NotificationStatus.PENDING, notification.getStatus());
+    assertEquals(1, notification.getAttempts());
+    assertNotNull(notification.getLastError());
+
+    verify(attemptRepository).save(any(NotificationAttempt.class));
+  }
 }

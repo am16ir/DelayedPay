@@ -1,4 +1,6 @@
 package com.DelayedPay.DelayedPay.notifications.domain;
 
-public class NotificationEventType {
+public enum NotificationEventType {
+  PAYMENT_COMPLETED,
+  PAYMENT_FAILED
 }
