@@ -76,6 +76,24 @@ class UnknownPaymentRetryServiceTest {
   }
 
   @Test
+  void checkBillerStatusCommand_convertsAdapterFactoryFailureToBillerError() {
+    BillerAdapterFactory factory = mock(BillerAdapterFactory.class);
+    when(factory.getAdapter("TOPUPNET")).thenThrow(new IllegalStateException("unsupported biller"));
+
+    BillerCallTimeoutGuard guard = new BillerCallTimeoutGuard(Duration.ofSeconds(1), 2);
+    try {
+      CheckBillerStatusCommand command = new CheckBillerStatusCommand(factory, guard);
+      CommandResult result = command.execute("PAY-400", "TOPUPNET");
+
+      assertEquals(Outcome.STILL_UNKNOWN, result.outcome());
+      assertEquals("BILLER_ERROR", result.errorCode());
+      assertEquals("unsupported biller", result.errorMessage());
+    } finally {
+      guard.destroy();
+    }
+  }
+
+  @Test
   void scheduleFirstAttempt_schedulesAtUnknownAtPlus1Minute() {
     RetrySchedulerPort scheduler = mock(RetrySchedulerPort.class);
     UnknownPaymentRetryService service =
@@ -180,6 +198,57 @@ class UnknownPaymentRetryServiceTest {
     verify(scheduler)
         .schedule(
             eq("PAY-400"), eq(3), eq(UNKNOWN_AT.plus(Duration.ofMinutes(15))), any(Runnable.class));
+    verifyNoInteractions(settlement, events);
+  }
+
+  @Test
+  void runAttempt_commandThrows_recordsAttemptAndSchedulesNextAfterCommit() {
+    PaymentRetryStore store = mock(PaymentRetryStore.class);
+    UnknownPaymentRetryCommand command = mock(UnknownPaymentRetryCommand.class);
+    PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+    RetrySchedulerPort scheduler = mock(RetrySchedulerPort.class);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    AtomicBoolean committed = new AtomicBoolean(false);
+    AtomicBoolean scheduledBeforeCommit = new AtomicBoolean(false);
+    PaymentRecord attempt1Payment = payment(PaymentState.UNKNOWN, 0);
+
+    when(store.findByReference("PAY-400")).thenReturn(Optional.of(attempt1Payment));
+    when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(attempt1Payment));
+    when(command.execute("PAY-400", "ELECTROCO"))
+        .thenThrow(new RuntimeException("biller unavailable"));
+    doAnswer(
+            inv -> {
+              if (!committed.get()) {
+                scheduledBeforeCommit.set(true);
+              }
+              return null;
+            })
+        .when(scheduler)
+        .schedule(anyString(), eq(2), any(Instant.class), any(Runnable.class));
+
+    UnknownPaymentRetryService service =
+        service(
+            store,
+            command,
+            settlement,
+            scheduler,
+            fakeTx(new AtomicBoolean(), committed),
+            events,
+            UNKNOWN_AT.plus(Duration.ofMinutes(1)));
+
+    assertEquals(Optional.of(Outcome.STILL_UNKNOWN), service.runAttempt("PAY-400", 1));
+    assertFalse(scheduledBeforeCommit.get());
+    verify(store)
+        .recordTransition(
+            eq(attempt1Payment.transactionId()),
+            eq(PaymentState.UNKNOWN),
+            eq(PaymentState.UNKNOWN),
+            eq(JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER),
+            eq("Attempt 1: biller unavailable"),
+            eq(UNKNOWN_AT.plus(Duration.ofMinutes(1))));
+    verify(scheduler)
+        .schedule(
+            eq("PAY-400"), eq(2), eq(UNKNOWN_AT.plus(Duration.ofMinutes(5))), any(Runnable.class));
     verifyNoInteractions(settlement, events);
   }
 

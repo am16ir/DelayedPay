@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.TaskScheduler;
 
 /**
@@ -12,6 +14,8 @@ import org.springframework.scheduling.TaskScheduler;
  * application restarts until backed by a persistent queue.
  */
 public class TaskSchedulerRetryScheduler implements RetrySchedulerPort {
+
+  private static final Logger log = LoggerFactory.getLogger(TaskSchedulerRetryScheduler.class);
 
   private final TaskScheduler taskScheduler;
   private final ConcurrentHashMap<String, ScheduledFuture<?>> tasks = new ConcurrentHashMap<>();
@@ -34,6 +38,8 @@ public class TaskSchedulerRetryScheduler implements RetrySchedulerPort {
               () -> {
                 try {
                   task.run();
+                } catch (RuntimeException ex) {
+                  log.error("Scheduled retry task failed for payment {}", paymentReference, ex);
                 } finally {
                   ScheduledFuture<?> current = holder[0];
                   if (current != null) {

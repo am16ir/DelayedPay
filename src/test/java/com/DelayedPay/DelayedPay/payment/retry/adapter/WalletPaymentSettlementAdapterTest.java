@@ -1,5 +1,6 @@
 package com.DelayedPay.DelayedPay.payment.retry.adapter;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -105,15 +106,17 @@ class WalletPaymentSettlementAdapterTest {
         new WalletPaymentSettlementAdapter(walletOps, commissionPort);
     PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
 
-    adapter.settleRefused(payment, "BILLER_REFUSED", "declined by biller");
+    adapter.settleRefused(payment, "R".repeat(120), "declined by biller");
 
+    assertEquals("RETRY_SCHEDULER", WalletPaymentSettlementAdapter.ACTOR_ID);
+    assertEquals("RETRY_SCHEDULER", WalletPaymentSettlementAdapter.ACTOR_COMPONENT);
     verify(walletOps)
         .releaseHold(
             eq(payment.transactionId()),
-            eq("BILLER_REFUSED"),
+            eq("R".repeat(100)),
             eq("declined by biller"),
-            eq(WalletPaymentSettlementAdapter.ACTOR_ID),
-            eq(WalletPaymentSettlementAdapter.ACTOR_COMPONENT));
+            eq("RETRY_SCHEDULER"),
+            eq("RETRY_SCHEDULER"));
     verify(walletOps, never()).captureHold(any(), any(), any(), any(), any());
     verify(walletOps, never()).creditCommission(any(), any(), any(), any(), any());
     verifyNoInteractions(commissionPort);

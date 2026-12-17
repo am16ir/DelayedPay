@@ -9,8 +9,8 @@ import java.util.Objects;
 
 public class WalletPaymentSettlementAdapter implements PaymentSettlementPort {
 
-  public static final String ACTOR_ID = "retry-scheduler";
-  public static final String ACTOR_COMPONENT = "payment-retry";
+  public static final String ACTOR_ID = "RETRY_SCHEDULER";
+  public static final String ACTOR_COMPONENT = "RETRY_SCHEDULER";
 
   private final WalletOperations walletOperations;
   private final CommissionPort commissionPort;
@@ -47,7 +47,7 @@ public class WalletPaymentSettlementAdapter implements PaymentSettlementPort {
     Objects.requireNonNull(payment, "payment must not be null");
     walletOperations.releaseHold(
         payment.transactionId(),
-        reasonCode,
+        RetryPolicy.truncate(reasonCode, 100),
         RetryPolicy.truncate(details, RetryPolicy.MAX_REASON_LENGTH),
         ACTOR_ID,
         ACTOR_COMPONENT);

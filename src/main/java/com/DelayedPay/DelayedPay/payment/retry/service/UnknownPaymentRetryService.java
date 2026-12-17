@@ -82,8 +82,28 @@ public class UnknownPaymentRetryService {
     }
 
     // External biller status check strictly outside DB transaction and row locks.
-    CommandResult result = command.execute(snapshot.paymentReference(), snapshot.billerCode());
+    CommandResult result;
+    try {
+      result = command.execute(snapshot.paymentReference(), snapshot.billerCode());
+    } catch (RuntimeException ex) {
+      log.error(
+          "Biller status check failed for payment {} on attempt {}",
+          paymentReference,
+          expectedAttemptNumber,
+          ex);
+      String message =
+          ex.getMessage() == null || ex.getMessage().isBlank()
+              ? "Biller status check failed"
+              : ex.getMessage();
+      result =
+          new CommandResult(
+              Outcome.STILL_UNKNOWN,
+              null,
+              "BILLER_ERROR",
+              RetryPolicy.truncate(message, RetryPolicy.MAX_REASON_LENGTH));
+    }
 
+    CommandResult commandResult = result;
     return transactionOperations.execute(status -> {
       Optional<PaymentRecord> lockedOpt = store.findByReferenceForUpdate(paymentReference);
       if (lockedOpt.isEmpty()) {
@@ -97,10 +117,11 @@ public class UnknownPaymentRetryService {
 
       Instant now = clock.instant();
       return Optional.of(
-          switch (result.outcome()) {
-            case CONFIRMED -> handleConfirmed(locked, result, now);
-            case REFUSED -> handleRefused(locked, result, now);
-            case STILL_UNKNOWN -> handleStillUnknown(locked, result, now);
+          switch (commandResult.outcome()) {
+            case CONFIRMED -> handleConfirmed(locked, commandResult, now, expectedAttemptNumber);
+            case REFUSED -> handleRefused(locked, commandResult, now, expectedAttemptNumber);
+            case STILL_UNKNOWN ->
+                handleStillUnknown(locked, commandResult, now, expectedAttemptNumber);
           });
     });
   }
@@ -112,7 +133,8 @@ public class UnknownPaymentRetryService {
     }
   }
 
-  private Outcome handleConfirmed(PaymentRecord locked, CommandResult result, Instant now) {
+  private Outcome handleConfirmed(
+      PaymentRecord locked, CommandResult result, Instant now, int expectedAttemptNumber) {
     PaymentState nextState = PaymentStateMachine.of(locked.state()).onBillerConfirmed();
     settlementPort.settleCompleted(locked);
     store.updatePaymentState(
@@ -123,7 +145,9 @@ public class UnknownPaymentRetryService {
         locked.state(),
         nextState,
         JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        "Confirmed by biller on retry",
+        RetryPolicy.truncate(
+            "Attempt " + expectedAttemptNumber + ": Confirmed by biller on retry",
+            RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     String finalBillerRef =
@@ -147,7 +171,8 @@ public class UnknownPaymentRetryService {
     return Outcome.CONFIRMED;
   }
 
-  private Outcome handleRefused(PaymentRecord locked, CommandResult result, Instant now) {
+  private Outcome handleRefused(
+      PaymentRecord locked, CommandResult result, Instant now, int expectedAttemptNumber) {
     PaymentState failedState = PaymentStateMachine.of(locked.state()).onBillerRefused();
     String reasonCode =
         result.errorCode() != null && !result.errorCode().isBlank()
@@ -167,7 +192,8 @@ public class UnknownPaymentRetryService {
         locked.state(),
         failedState,
         JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        reason,
+        RetryPolicy.truncate(
+            "Attempt " + expectedAttemptNumber + ": " + reason, RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     if (!store.refundExists(locked.transactionId())) {
@@ -184,7 +210,11 @@ public class UnknownPaymentRetryService {
         failedState,
         refundedState,
         JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        "Hold released and refunded after biller refusal",
+        RetryPolicy.truncate(
+            "Attempt "
+                + expectedAttemptNumber
+                + ": Hold released and refunded after biller refusal",
+            RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     afterCommit(() -> {
@@ -204,7 +234,8 @@ public class UnknownPaymentRetryService {
     return Outcome.REFUSED;
   }
 
-  private Outcome handleStillUnknown(PaymentRecord locked, CommandResult result, Instant now) {
+  private Outcome handleStillUnknown(
+      PaymentRecord locked, CommandResult result, Instant now, int expectedAttemptNumber) {
     String rawReason =
         result.errorMessage() != null && !result.errorMessage().isBlank()
             ? result.errorMessage()
@@ -218,7 +249,8 @@ public class UnknownPaymentRetryService {
         PaymentState.UNKNOWN,
         PaymentState.UNKNOWN,
         JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        reason,
+        RetryPolicy.truncate(
+            "Attempt " + expectedAttemptNumber + ": " + reason, RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     int newCompletedAttempts = locked.completedRetryAttempts() + 1;
