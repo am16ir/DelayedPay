@@ -1,0 +1,61 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/topups/FAIL-[^/]+"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "failed",
+          "providerTxId": "TOP-ST-{{request.pathSegments.[3]}}",
+          "reason": "TopUpNet simulated failure"
+        },
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/topups/PENDING-[^/]+"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "pending",
+          "providerTxId": null,
+          "reason": null
+        },
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/topups/[^/]+"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "success",
+          "providerTxId": "TOP-ST-{{request.pathSegments.[3]}}",
+          "reason": null
+        },
+        "transformers": ["response-template"]
+      }
+    }
+  ]
+}

@@ -7,11 +7,13 @@ import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentRequest;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 import com.DelayedPay.DelayedPay.shared.interfaces.BillerAdapter;
 import java.math.BigDecimal;
+import java.net.SocketTimeoutException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 @Component("TOPUPNET")
 public class TopUpNetAdapter implements BillerAdapter {
@@ -65,13 +67,52 @@ public class TopUpNetAdapter implements BillerAdapter {
     } catch (ResourceAccessException e) {
       return new BillerPaymentResponse(
           "UNKNOWN", null, "BILLER_TIMEOUT", "TopUpNet did not respond within timeout");
+    } catch (RestClientException e) {
+      if (isTimeout(e)) {
+        return new BillerPaymentResponse(
+            "UNKNOWN", null, "BILLER_TIMEOUT", "TopUpNet did not respond within timeout");
+      }
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "BILLER_COMMUNICATION_ERROR", "TopUpNet communication error");
     }
   }
 
   @Override
   public BillerPaymentResponse checkStatus(String paymentReference) {
-    return new BillerPaymentResponse(
-        "SENT_TO_BILLER", null, "AWAITING_CALLBACK", "TopUpNet transaction awaiting callback");
+    try {
+      TopUpNetStatusResponse response =
+          restClient
+              .get()
+              .uri(baseUrl + "/api/v1/topups/{reference}", paymentReference)
+              .accept(MediaType.APPLICATION_JSON)
+              .retrieve()
+              .body(TopUpNetStatusResponse.class);
+
+      if (response == null || response.status() == null) {
+        return new BillerPaymentResponse(
+            "UNKNOWN", null, "EMPTY_STATUS", "Empty status from TopUpNet");
+      }
+      if ("success".equalsIgnoreCase(response.status())) {
+        return new BillerPaymentResponse("COMPLETED", response.providerTxId(), null, null);
+      }
+      if ("failed".equalsIgnoreCase(response.status())) {
+        String reason =
+            (response.reason() != null && !response.reason().isBlank())
+                ? response.reason()
+                : "TopUpNet top-up failed";
+        return new BillerPaymentResponse("FAILED", response.providerTxId(), "TOPUP_FAILED", reason);
+      }
+      if ("pending".equalsIgnoreCase(response.status())
+          || "accepted".equalsIgnoreCase(response.status())) {
+        return new BillerPaymentResponse(
+            "SENT_TO_BILLER", null, "AWAITING_CALLBACK", "TopUpNet still pending");
+      }
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "STATUS_PENDING", "Status: " + response.status());
+    } catch (RestClientException e) {
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "STATUS_CHECK_FAILED", "Could not verify TopUpNet status");
+    }
   }
 
   @Override
@@ -95,8 +136,21 @@ public class TopUpNetAdapter implements BillerAdapter {
         "Unrecognized TopUpNet callback status: " + callback.status());
   }
 
+  private boolean isTimeout(Throwable ex) {
+    Throwable current = ex;
+    while (current != null) {
+      if (current instanceof SocketTimeoutException) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
+  }
+
   private record TopUpNetRequest(
       String phoneNumber, BigDecimal amount, String reference, String callbackUrl) {}
 
   private record TopUpNetAcceptedResponse(String status, String reference) {}
+
+  private record TopUpNetStatusResponse(String status, String providerTxId, String reason) {}
 }
