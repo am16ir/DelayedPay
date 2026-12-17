@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
 
+  private static final String SUPPORT_ROLE_SCOPE = "SUPPORT";
+
   private final UserRepository userRepository;
   private final CustomerRepository customerRepository;
   private final AgentRepository agentRepository;
@@ -152,7 +154,11 @@ public class AuthService {
       return Optional.empty();
     }
     Admin admin = adminOpt.get();
-    return Optional.of(new ResolvedAccount(admin.getUserId(), Role.ADMIN, admin.isActive(), null));
+    Role role =
+        SUPPORT_ROLE_SCOPE.equalsIgnoreCase(admin.getRoleScope().trim())
+            ? Role.SUPPORT
+            : Role.ADMIN;
+    return Optional.of(new ResolvedAccount(admin.getUserId(), role, admin.isActive(), null));
   }
 
   private record ResolvedAccount(
