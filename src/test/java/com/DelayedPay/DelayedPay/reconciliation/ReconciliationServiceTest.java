@@ -215,24 +215,25 @@ class ReconciliationServiceTest {
     assertThatThrownBy(() -> service.reconcile(BILLER_CODE, SETTLEMENT_DATE, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
-    @Test
-    void resolvesUnknownPaymentToFailedWhenMarkedFailedInSettlementFile() {
-        paymentLookup.add(
-                new PayLinkPaymentRecord(
-                        "PAY-2026-0023", BILLER_CODE, PaymentState.UNKNOWN, new BigDecimal("500.00")));
-        List<SettlementRecord> settlement
-                = List.of(
-                        new SettlementRecord("PAY-2026-0023", "ELC-023", new BigDecimal("500.00"), "FAILED"));
 
-        ReconciliationReport report = service.reconcile(BILLER_CODE, SETTLEMENT_DATE, settlement);
+  @Test
+  void resolvesUnknownPaymentToFailedWhenMarkedFailedInSettlementFile() {
+    paymentLookup.add(
+        new PayLinkPaymentRecord(
+            "PAY-2026-0023", BILLER_CODE, PaymentState.UNKNOWN, new BigDecimal("500.00")));
+    List<SettlementRecord> settlement =
+        List.of(
+            new SettlementRecord("PAY-2026-0023", "ELC-023", new BigDecimal("500.00"), "FAILED"));
 
-        assertThat(report.matchedCount()).isZero();
-        assertThat(report.resolvedCompletedCount()).isZero();
-        assertThat(report.resolvedFailedCount()).isEqualTo(1);
-        assertThat(report.discrepancies()).isEmpty();
-        assertThat(unknownResolver.confirmedReferences()).isEmpty();
-        assertThat(unknownResolver.failedReferences()).containsExactly("PAY-2026-0023");
-    }
+    ReconciliationReport report = service.reconcile(BILLER_CODE, SETTLEMENT_DATE, settlement);
+
+    assertThat(report.matchedCount()).isZero();
+    assertThat(report.resolvedCompletedCount()).isZero();
+    assertThat(report.resolvedFailedCount()).isEqualTo(1);
+    assertThat(report.discrepancies()).isEmpty();
+    assertThat(unknownResolver.confirmedReferences()).isEmpty();
+    assertThat(unknownResolver.failedReferences()).containsExactly("PAY-2026-0023");
+  }
 
   private static final class StubPaymentLookup implements PayLinkPaymentLookup {
     private final List<PayLinkPaymentRecord> records = new ArrayList<>();

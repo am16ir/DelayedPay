@@ -1,8 +1,7 @@
 package com.DelayedPay.DelayedPay.reconciliation.domain;
 
+import com.DelayedPay.DelayedPay.payment.domain.PaymentState;
 import java.math.BigDecimal;
 
-import com.DelayedPay.DelayedPay.payment.domain.PaymentState;
-
 public record PayLinkPaymentRecord(
-        String paymentReference, String billerCode, PaymentState state, BigDecimal amount) {}
+    String paymentReference, String billerCode, PaymentState state, BigDecimal amount) {}
