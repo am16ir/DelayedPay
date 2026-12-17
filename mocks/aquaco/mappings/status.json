@@ -1,0 +1,67 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/payments/FAIL-[^/]+"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "FAILED",
+          "billerTransactionId": null,
+          "reference": "{{request.pathSegments.[3]}}",
+          "meterNumber": null,
+          "paidAmount": null
+        },
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/payments/PENDING-[^/]+"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "PENDING",
+          "billerTransactionId": null,
+          "reference": "{{request.pathSegments.[3]}}",
+          "meterNumber": null,
+          "paidAmount": null
+        },
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "GET",
+        "urlPathPattern": "/api/v1/payments/[^/]+"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "jsonBody": {
+          "status": "PAID",
+          "billerTransactionId": "ELC-ST-{{request.pathSegments.[3]}}",
+          "reference": "{{request.pathSegments.[3]}}",
+          "meterNumber": null,
+          "paidAmount": 100.00
+        },
+        "transformers": ["response-template"]
+      }
+    }
+  ]
+}

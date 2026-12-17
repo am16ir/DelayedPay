@@ -3,9 +3,11 @@ package com.DelayedPay.DelayedPay.billerintegration.controllers;
 import com.DelayedPay.DelayedPay.billerintegration.adapters.TopUpNetAdapter;
 import com.DelayedPay.DelayedPay.shared.dto.BillerCallbackPayload;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -30,27 +32,34 @@ public class TopUpNetCallbackController {
 
   @PostMapping("/topupnet")
   public ResponseEntity<Void> receiveTopUpNetCallback(@RequestBody TopUpNetWebhookRequest body) {
+    if (body == null || isBlank(body.reference()) || isBlank(body.status())) {
+      return ResponseEntity.badRequest().build();
+    }
+
+    String reference = body.reference().trim();
+    String status = body.status().trim();
     String callbackId =
-        (body.providerTxId() != null && !body.providerTxId().isBlank())
-            ? body.providerTxId()
-            : body.reference() + "-" + body.status();
+        !isBlank(body.providerTxId())
+            ? body.providerTxId().trim()
+            : reference + "-" + status.toLowerCase(Locale.ROOT);
 
     BillerCallbackPayload payload =
-        new BillerCallbackPayload(callbackId, body.reference(), body.status(), body.reason());
+        new BillerCallbackPayload(callbackId, reference, status, body.reason());
 
     BillerPaymentResponse normalized = topUpNetAdapter.handleCallback(payload);
 
     AsyncBillerCallbackHandler handler = callbackHandlerProvider.getIfAvailable();
-    if (handler != null) {
-      handler.onCallbackProcessed("TOPUPNET", payload, normalized);
-    } else {
-      log.warn(
-          "No AsyncBillerCallbackHandler bean registered yet; received TopUpNet callback ref={} status={}",
-          payload.paymentReference(),
-          normalized.status());
+    if (handler == null) {
+      log.warn("No AsyncBillerCallbackHandler registered; returning 503 for ref={}", reference);
+      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
 
+    handler.onCallbackProcessed("TOPUPNET", payload, normalized);
     return ResponseEntity.ok().build();
+  }
+
+  private boolean isBlank(String value) {
+    return value == null || value.isBlank();
   }
 
   public record TopUpNetWebhookRequest(

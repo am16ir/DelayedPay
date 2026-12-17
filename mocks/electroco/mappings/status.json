@@ -1,0 +1,62 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterPaymentStatusRequest']/*[local-name()='ClientCorrelationId' and starts-with(normalize-space(text()), 'FAIL-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/xml; charset=UTF-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetWaterPaymentStatusResponse><PaymentStatus>FAILED</PaymentStatus><WaterReceiptNo></WaterReceiptNo></GetWaterPaymentStatusResponse></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterPaymentStatusRequest']/*[local-name()='ClientCorrelationId' and starts-with(normalize-space(text()), 'PENDING-')]"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/xml; charset=UTF-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetWaterPaymentStatusResponse><PaymentStatus>PENDING</PaymentStatus><WaterReceiptNo></WaterReceiptNo></GetWaterPaymentStatusResponse></soap:Body></soap:Envelope>"
+      }
+    },
+    {
+      "priority": 5,
+      "request": {
+        "method": "POST",
+        "urlPath": "/ws/aquaco",
+        "bodyPatterns": [
+          {
+            "matchesXPath": "//*[local-name()='GetWaterPaymentStatusRequest']"
+          }
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/xml; charset=UTF-8"
+        },
+        "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><GetWaterPaymentStatusResponse><PaymentStatus>SETTLED</PaymentStatus><WaterReceiptNo>AQUA-ST-{{xPath request.body \"//*[local-name()='ClientCorrelationId']/text()\"}}</WaterReceiptNo></GetWaterPaymentStatusResponse></soap:Body></soap:Envelope>",
+        "transformers": ["response-template"]
+      }
+    }
+  ]
+}

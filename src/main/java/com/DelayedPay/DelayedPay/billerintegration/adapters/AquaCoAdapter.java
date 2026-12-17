@@ -9,6 +9,7 @@ import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 import com.DelayedPay.DelayedPay.shared.interfaces.BillerAdapter;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.net.SocketTimeoutException;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.springframework.http.HttpStatus;
@@ -129,6 +130,13 @@ public class AquaCoAdapter implements BillerAdapter {
     } catch (ResourceAccessException e) {
       return new BillerPaymentResponse(
           "UNKNOWN", null, "BILLER_TIMEOUT", "AquaCo did not respond within timeout");
+    } catch (RestClientException e) {
+      if (isTimeout(e)) {
+        return new BillerPaymentResponse(
+            "UNKNOWN", null, "BILLER_TIMEOUT", "AquaCo did not respond within timeout");
+      }
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "BILLER_COMMUNICATION_ERROR", "AquaCo communication error");
     } catch (Exception e) {
       return new BillerPaymentResponse(
           "UNKNOWN", null, "XML_PARSE_ERROR", "Unable to parse AquaCo SOAP response");
@@ -137,8 +145,47 @@ public class AquaCoAdapter implements BillerAdapter {
 
   @Override
   public BillerPaymentResponse checkStatus(String paymentReference) {
-    return new BillerPaymentResponse(
-        "UNKNOWN", null, "STATUS_CHECK_PENDING", "AquaCo status check not yet settled");
+    String soapRequest =
+        """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+          <soap:Body>
+            <GetWaterPaymentStatusRequest>
+              <ClientCorrelationId>%s</ClientCorrelationId>
+            </GetWaterPaymentStatusRequest>
+          </soap:Body>
+        </soap:Envelope>
+        """
+            .formatted(escapeXml(paymentReference));
+
+    try {
+      String xmlResponse =
+          restClient
+              .post()
+              .uri(baseUrl + "/ws/aquaco")
+              .contentType(MediaType.TEXT_XML)
+              .accept(MediaType.TEXT_XML)
+              .body(soapRequest)
+              .retrieve()
+              .body(String.class);
+
+      Document doc = parseXml(xmlResponse);
+      String paymentStatus = getTagValue(doc, "PaymentStatus");
+      String receiptNo = getTagValue(doc, "WaterReceiptNo");
+
+      if ("SETTLED".equalsIgnoreCase(paymentStatus)) {
+        return new BillerPaymentResponse("COMPLETED", receiptNo, null, null);
+      }
+      if ("FAILED".equalsIgnoreCase(paymentStatus) || "REJECTED".equalsIgnoreCase(paymentStatus)) {
+        return new BillerPaymentResponse(
+            "FAILED", null, "SOAP_PAYMENT_FAILED", "AquaCo payment failed");
+      }
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "STATUS_PENDING", "Status: " + paymentStatus);
+    } catch (Exception e) {
+      return new BillerPaymentResponse(
+          "UNKNOWN", null, "STATUS_CHECK_FAILED", "Could not verify AquaCo status");
+    }
   }
 
   @Override
@@ -185,5 +232,16 @@ public class AquaCoAdapter implements BillerAdapter {
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
         .replace("'", "&apos;");
+  }
+
+  private boolean isTimeout(Throwable ex) {
+    Throwable current = ex;
+    while (current != null) {
+      if (current instanceof SocketTimeoutException) {
+        return true;
+      }
+      current = current.getCause();
+    }
+    return false;
   }
 }
