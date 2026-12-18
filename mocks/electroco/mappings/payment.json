@@ -4,10 +4,14 @@
       "priority": 1,
       "request": {
         "method": "POST",
-        "urlPath": "/api/v1/payments",
+        "urlPath": "/api/v2/payments",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        },
         "bodyPatterns": [
           {
-            "matchesJsonPath": "$[?(@.meterNumber =~ /^DELAY-.*/)]"
+            "matchesJsonPath": "$[?(@.meter_id =~ /^DELAY-.*/)]"
           }
         ]
       },
@@ -17,17 +21,21 @@
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}} }"
+        "body": "{\"payment_state\":\"SETTLED\",\"provider_tx_id\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"client_ref\":\"{{jsonPath request.body '$.client_ref'}}\",\"meter_id\":\"{{jsonPath request.body '$.meter_id'}}\",\"paid_piasters\":{{jsonPath request.body '$.amount_piasters'}}}"
       }
     },
     {
       "priority": 1,
       "request": {
         "method": "POST",
-        "urlPath": "/api/v1/payments",
+        "urlPath": "/api/v2/payments",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        },
         "bodyPatterns": [
           {
-            "matchesJsonPath": "$[?(@.meterNumber =~ /^REJECT-.*/)]"
+            "matchesJsonPath": "$[?(@.meter_id =~ /^REJECT-.*/)]"
           }
         ]
       },
@@ -38,10 +46,10 @@
           "Content-Type": "application/json"
         },
         "jsonBody": {
-          "status": "REJECTED",
-          "errorCode": "BILL_REJECTED",
-          "reference": "{{jsonPath request.body '$.reference'}}",
-          "message": "ElectroCo rejected the payment request"
+          "payment_state": "DECLINED",
+          "code": "BILL_REJECTED",
+          "client_ref": "{{jsonPath request.body '$.client_ref'}}",
+          "detail": "ElectroCo rejected the payment request"
         }
       }
     },
@@ -49,7 +57,11 @@
       "priority": 5,
       "request": {
         "method": "POST",
-        "urlPath": "/api/v1/payments"
+        "urlPath": "/api/v2/payments",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        }
       },
       "response": {
         "status": 200,
@@ -57,7 +69,7 @@
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"status\":\"PAID\",\"billerTransactionId\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"reference\":\"{{jsonPath request.body '$.reference'}}\",\"meterNumber\":\"{{jsonPath request.body '$.meterNumber'}}\",\"paidAmount\":{{jsonPath request.body '$.amount'}} }"
+        "body": "{\"payment_state\":\"SETTLED\",\"provider_tx_id\":\"ELC-{{randomValue length=10 type='ALPHANUMERIC'}}\",\"client_ref\":\"{{jsonPath request.body '$.client_ref'}}\",\"meter_id\":\"{{jsonPath request.body '$.meter_id'}}\",\"paid_piasters\":{{jsonPath request.body '$.amount_piasters'}}}"
       }
     }
   ]
