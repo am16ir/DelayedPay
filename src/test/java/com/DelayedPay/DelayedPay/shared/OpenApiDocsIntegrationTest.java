@@ -106,6 +106,48 @@ class OpenApiDocsIntegrationTest {
         .andExpect(
             jsonPath(
                     "$.paths['/api/v1/support/payments/{paymentReference}'].get.security[0].bearerAuth")
-                .exists());
+                .exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/bill-inquiries'].post.security[0].bearerAuth").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/fee-config'].get.security[0].bearerAuth").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/fee-config'].put.security[0].bearerAuth").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/limit-config'].get.security[0].bearerAuth").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/limit-config'].put.security[0].bearerAuth").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/velocity-config'].get.security[0].bearerAuth")
+                .exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/velocity-config'].put.security[0].bearerAuth")
+                .exists())
+        .andExpect(jsonPath("$.paths['/api/admin/billers'].get.security[0].bearerAuth").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/fee-config'].put.description")
+                .value(containsString("ROLE_ADMIN")))
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/limit-config'].put.description")
+                .value(containsString("ROLE_ADMIN")))
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/velocity-config'].put.description")
+                .value(containsString("ROLE_ADMIN")))
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.security[0].bearerAuth")
+                .exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.description")
+                .value(containsString("ROLE_ADMIN")))
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['200']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['400']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['401']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['403']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['503']").exists());
   }
 }

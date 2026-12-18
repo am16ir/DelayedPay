@@ -5,6 +5,7 @@ import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
 import com.DelayedPay.DelayedPay.payment.domain.InvalidPaymentReferenceException;
 import com.DelayedPay.DelayedPay.payment.domain.PaymentNotFoundException;
 import com.DelayedPay.DelayedPay.payment.service.PaymentHistoryService;
+import com.DelayedPay.DelayedPay.reconciliation.domain.InvalidSettlementFileException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -77,6 +78,12 @@ public class GlobalExceptionHandler {
   public ResponseEntity<ApiErrorResponse> handleInvalidPaymentReference(
       InvalidPaymentReferenceException ex, HttpServletRequest request) {
     return build(HttpStatus.BAD_REQUEST, "INVALID_REFERENCE", ex.getMessage(), request);
+  }
+
+  @ExceptionHandler(InvalidSettlementFileException.class)
+  public ResponseEntity<ApiErrorResponse> handleInvalidSettlementFile(
+      InvalidSettlementFileException ex, HttpServletRequest request) {
+    return build(HttpStatus.BAD_REQUEST, "INVALID_SETTLEMENT_FILE", ex.getMessage(), request);
   }
 
   @ExceptionHandler(PaymentNotFoundException.class)

@@ -1,8 +1,7 @@
-package com.DelayedPay.DelayedPay.fraud;
+package com.DelayedPay.DelayedPay.fraud.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.DelayedPay.DelayedPay.fraud.domain.FraudCheckChain;
 import com.DelayedPay.DelayedPay.shared.dto.PaymentCheckContext;
 import com.DelayedPay.DelayedPay.shared.errors.RejectReason;
 import java.math.BigDecimal;

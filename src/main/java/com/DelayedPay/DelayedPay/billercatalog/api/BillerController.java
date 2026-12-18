@@ -1,10 +1,10 @@
 package com.DelayedPay.DelayedPay.billercatalog.api;
 
-import com.DelayedPay.DelayedPay.billercatalog.domain.Biller;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerCatalog;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerDisabledException;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerInputField;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerNotFoundException;
+import com.DelayedPay.DelayedPay.billercatalog.domain.BillerView;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -39,13 +39,14 @@ public class BillerController {
       summary = "List active billers",
       description =
           "Requires any authenticated JWT (no specific role enforced by SecurityConfig). Returns"
-              + " only enabled billers.")
+              + " only enabled billers with their dynamic input field schemas and active promo"
+              + " badge.")
   @ApiResponses({
     @ApiResponse(responseCode = "200", description = "Active billers returned"),
     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT")
   })
-  public List<Biller> listActiveBillers() {
-    return catalog.getActiveBillers();
+  public List<BillerView> listActiveBillers() {
+    return catalog.getActiveBillerCatalog();
   }
 
   @GetMapping("/{code}")
@@ -60,8 +61,8 @@ public class BillerController {
     @ApiResponse(responseCode = "404", description = "Biller not found"),
     @ApiResponse(responseCode = "409", description = "Biller is disabled")
   })
-  public Biller getBiller(@PathVariable String code) {
-    return catalog.getBiller(code.toUpperCase());
+  public BillerView getBiller(@PathVariable String code) {
+    return catalog.getBillerView(code.toUpperCase());
   }
 
   @ExceptionHandler(BillerNotFoundException.class)

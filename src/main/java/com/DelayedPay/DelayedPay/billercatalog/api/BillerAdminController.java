@@ -11,9 +11,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -41,6 +43,21 @@ public class BillerAdminController {
 
   public BillerAdminController(BillerAdminService service) {
     this.service = service;
+  }
+
+  @GetMapping
+  @Operation(
+      summary = "List all billers",
+      description =
+          "Requires ROLE_ADMIN. Returns all configured billers, including disabled ones, for"
+              + " administration.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "All billers returned"),
+    @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
+    @ApiResponse(responseCode = "403", description = "Forbidden (non-ADMIN role)")
+  })
+  public List<Biller> listAll() {
+    return service.listAll();
   }
 
   // TODO: replace X-Actor-Id with the authenticated principal once security is wired.

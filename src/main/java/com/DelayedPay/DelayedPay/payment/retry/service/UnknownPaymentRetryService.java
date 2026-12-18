@@ -118,12 +118,97 @@ public class UnknownPaymentRetryService {
       Instant now = clock.instant();
       return Optional.of(
           switch (commandResult.outcome()) {
-            case CONFIRMED -> handleConfirmed(locked, commandResult, now, expectedAttemptNumber);
-            case REFUSED -> handleRefused(locked, commandResult, now, expectedAttemptNumber);
+            case CONFIRMED ->
+                handleConfirmed(
+                    locked,
+                    commandResult,
+                    now,
+                    JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
+                    "Attempt " + expectedAttemptNumber + ": Confirmed by biller on retry");
+            case REFUSED ->
+                handleRefused(
+                    locked,
+                    commandResult,
+                    now,
+                    JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
+                    "Attempt " + expectedAttemptNumber + ": ",
+                    "Attempt "
+                        + expectedAttemptNumber
+                        + ": Hold released and refunded after biller refusal");
             case STILL_UNKNOWN ->
                 handleStillUnknown(locked, commandResult, now, expectedAttemptNumber);
           });
     });
+  }
+
+  public boolean confirmFromSettlement(String paymentReference, String billerReference) {
+    String reference = normalizeOptional(paymentReference);
+    if (reference == null) {
+      log.warn("Ignoring settlement confirmation with blank payment reference");
+      return false;
+    }
+    String normalizedBillerReference = normalizeOptional(billerReference);
+    return Boolean.TRUE.equals(
+        transactionOperations.execute(status -> {
+          Optional<PaymentRecord> lockedOpt = store.findByReferenceForUpdate(reference);
+          if (lockedOpt.isEmpty()) {
+            log.warn(
+                "Ignoring settlement confirmation for unknown payment reference {}", reference);
+            return false;
+          }
+          PaymentRecord locked = lockedOpt.get();
+          if (locked.state() != PaymentState.UNKNOWN) {
+            log.info(
+                "Ignoring settlement confirmation for payment {} in state {}",
+                reference,
+                locked.state());
+            return false;
+          }
+          Instant now = clock.instant();
+          handleConfirmed(
+              locked,
+              new CommandResult(Outcome.CONFIRMED, normalizedBillerReference, null, null),
+              now,
+              JdbcPaymentRetryStore.TRIGGER_RECONCILIATION,
+              "Settlement file confirmed payment");
+          return true;
+        }));
+  }
+
+  public boolean failFromSettlement(String paymentReference, String reason) {
+    String reference = normalizeOptional(paymentReference);
+    if (reference == null) {
+      log.warn("Ignoring settlement failure with blank payment reference");
+      return false;
+    }
+    String normalizedReason = normalizeOptional(reason);
+    String effectiveReason =
+        normalizedReason != null ? normalizedReason : "Settlement marked payment as failed";
+    return Boolean.TRUE.equals(
+        transactionOperations.execute(status -> {
+          Optional<PaymentRecord> lockedOpt = store.findByReferenceForUpdate(reference);
+          if (lockedOpt.isEmpty()) {
+            log.warn("Ignoring settlement failure for unknown payment reference {}", reference);
+            return false;
+          }
+          PaymentRecord locked = lockedOpt.get();
+          if (locked.state() != PaymentState.UNKNOWN) {
+            log.info(
+                "Ignoring settlement failure for payment {} in state {}",
+                reference,
+                locked.state());
+            return false;
+          }
+          Instant now = clock.instant();
+          handleRefused(
+              locked,
+              new CommandResult(Outcome.REFUSED, null, "SETTLEMENT_FAILED", effectiveReason),
+              now,
+              JdbcPaymentRetryStore.TRIGGER_RECONCILIATION,
+              "",
+              "Settlement failed: hold released and refunded");
+          return true;
+        }));
   }
 
   @EventListener
@@ -134,7 +219,11 @@ public class UnknownPaymentRetryService {
   }
 
   private Outcome handleConfirmed(
-      PaymentRecord locked, CommandResult result, Instant now, int expectedAttemptNumber) {
+      PaymentRecord locked,
+      CommandResult result,
+      Instant now,
+      String trigger,
+      String transitionReason) {
     PaymentState nextState = PaymentStateMachine.of(locked.state()).onBillerConfirmed();
     settlementPort.settleCompleted(locked);
     store.updatePaymentState(
@@ -144,10 +233,8 @@ public class UnknownPaymentRetryService {
         locked.transactionId(),
         locked.state(),
         nextState,
-        JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        RetryPolicy.truncate(
-            "Attempt " + expectedAttemptNumber + ": Confirmed by biller on retry",
-            RetryPolicy.MAX_REASON_LENGTH),
+        trigger,
+        RetryPolicy.truncate(transitionReason, RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     String finalBillerRef =
@@ -172,7 +259,12 @@ public class UnknownPaymentRetryService {
   }
 
   private Outcome handleRefused(
-      PaymentRecord locked, CommandResult result, Instant now, int expectedAttemptNumber) {
+      PaymentRecord locked,
+      CommandResult result,
+      Instant now,
+      String trigger,
+      String transitionReasonPrefix,
+      String refundTransitionReason) {
     PaymentState failedState = PaymentStateMachine.of(locked.state()).onBillerRefused();
     String reasonCode =
         result.errorCode() != null && !result.errorCode().isBlank()
@@ -191,9 +283,8 @@ public class UnknownPaymentRetryService {
         locked.transactionId(),
         locked.state(),
         failedState,
-        JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        RetryPolicy.truncate(
-            "Attempt " + expectedAttemptNumber + ": " + reason, RetryPolicy.MAX_REASON_LENGTH),
+        trigger,
+        RetryPolicy.truncate(transitionReasonPrefix + reason, RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     if (!store.refundExists(locked.transactionId())) {
@@ -209,12 +300,8 @@ public class UnknownPaymentRetryService {
         locked.transactionId(),
         failedState,
         refundedState,
-        JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-        RetryPolicy.truncate(
-            "Attempt "
-                + expectedAttemptNumber
-                + ": Hold released and refunded after biller refusal",
-            RetryPolicy.MAX_REASON_LENGTH),
+        trigger,
+        RetryPolicy.truncate(refundTransitionReason, RetryPolicy.MAX_REASON_LENGTH),
         now);
 
     afterCommit(() -> {
@@ -272,6 +359,14 @@ public class UnknownPaymentRetryService {
           locked.paymentReference());
     }
     return Outcome.STILL_UNKNOWN;
+  }
+
+  private static String normalizeOptional(String value) {
+    if (value == null) {
+      return null;
+    }
+    String trimmed = value.trim();
+    return trimmed.isEmpty() ? null : trimmed;
   }
 
   private void afterCommit(Runnable action) {
