@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class BillerCatalogTest {
 
   private static final Biller ELECTRO =
-          new Biller("ELECTROCO", "ElectroCo", "ELECTRICITY", "v1", true);
+      new Biller("ELECTROCO", "ElectroCo", "ELECTRICITY", "v1", true);
   private static final Biller AQUA_OFF = new Biller("AQUACO", "AquaCo", "WATER", "v1", false);
 
   private InMemoryBillerRepository repository;
@@ -80,8 +80,7 @@ class BillerCatalogTest {
 
   @Test
   void editingUnknownBillerThrows() {
-    assertThrows(
-            BillerNotFoundException.class, () -> catalog.editBiller("NOPE", "n", "c", "v1"));
+    assertThrows(BillerNotFoundException.class, () -> catalog.editBiller("NOPE", "n", "c", "v1"));
   }
 
   @Test

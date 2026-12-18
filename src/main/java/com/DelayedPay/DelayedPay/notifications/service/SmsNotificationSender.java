@@ -13,7 +13,10 @@ public class SmsNotificationSender implements NotificationSender {
   @Value("${notifications.sms.simulate-failure:false}")
   private boolean simulateFailure;
 
-  @Override public NotificationChannel getChannel() { return NotificationChannel.SMS; }
+  @Override
+  public NotificationChannel getChannel() {
+    return NotificationChannel.SMS;
+  }
 
   @Override
   public void send(NotificationMessage m) {

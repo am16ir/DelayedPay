@@ -8,8 +8,8 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class BillerCatalogConfig {
 
-    @Bean
-    public BillerCatalog billerCatalog(BillerRepository repository) {
-        return new BillerCatalog(repository);
-    }
+  @Bean
+  public BillerCatalog billerCatalog(BillerRepository repository) {
+    return new BillerCatalog(repository);
+  }
 }

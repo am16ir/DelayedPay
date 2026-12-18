@@ -7,23 +7,23 @@ import org.springframework.stereotype.Component;
 @Component
 public class JdbcBillerFeeTypeLookup implements BillerFeeTypeLookup {
 
-    private final JdbcTemplate jdbcTemplate;
+  private final JdbcTemplate jdbcTemplate;
 
-    public JdbcBillerFeeTypeLookup(JdbcTemplate jdbcTemplate) {
-        this.jdbcTemplate = jdbcTemplate;
+  public JdbcBillerFeeTypeLookup(JdbcTemplate jdbcTemplate) {
+    this.jdbcTemplate = jdbcTemplate;
+  }
+
+  @Override
+  public FeeType feeTypeOf(String billerCode) {
+    List<String> rows =
+        jdbcTemplate.query(
+            "SELECT fee_type FROM billers WHERE code = ?",
+            (rs, rowNum) -> rs.getString("fee_type"),
+            billerCode);
+
+    if (rows.isEmpty()) {
+      throw new IllegalArgumentException("Unknown biller: " + billerCode);
     }
-
-    @Override
-    public FeeType feeTypeOf(String billerCode) {
-        List<String> rows =
-                jdbcTemplate.query(
-                        "SELECT fee_type FROM billers WHERE code = ?",
-                        (rs, rowNum) -> rs.getString("fee_type"),
-                        billerCode);
-
-        if (rows.isEmpty()) {
-            throw new IllegalArgumentException("Unknown biller: " + billerCode);
-        }
-        return FeeType.valueOf(rows.get(0));
-    }
+    return FeeType.valueOf(rows.get(0));
+  }
 }

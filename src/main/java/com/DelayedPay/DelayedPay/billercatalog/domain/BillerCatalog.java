@@ -18,7 +18,7 @@ public class BillerCatalog {
 
   public Biller getBiller(String code) {
     Biller biller =
-            repository.findByCode(code).orElseThrow(() -> new BillerNotFoundException(code));
+        repository.findByCode(code).orElseThrow(() -> new BillerNotFoundException(code));
     if (!biller.active()) {
       throw new BillerDisabledException(code);
     }
@@ -58,7 +58,7 @@ public class BillerCatalog {
   public Biller setActive(String code, boolean active) {
     Biller existing = findExisting(code);
     Biller updated =
-            new Biller(code, existing.name(), existing.category(), existing.apiVersion(), active);
+        new Biller(code, existing.name(), existing.category(), existing.apiVersion(), active);
     repository.update(updated);
     return updated;
   }

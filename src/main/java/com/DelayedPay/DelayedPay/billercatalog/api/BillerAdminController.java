@@ -19,61 +19,60 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/admin/billers")
 public class BillerAdminController {
 
-    public record CreateBillerRequest(
-            String code, String name, String category, String apiVersion, String feeType) {}
+  public record CreateBillerRequest(
+      String code, String name, String category, String apiVersion, String feeType) {}
 
-    public record EditBillerRequest(String name, String category, String apiVersion) {}
+  public record EditBillerRequest(String name, String category, String apiVersion) {}
 
-    private final BillerAdminService service;
+  private final BillerAdminService service;
 
-    public BillerAdminController(BillerAdminService service) {
-        this.service = service;
-    }
+  public BillerAdminController(BillerAdminService service) {
+    this.service = service;
+  }
 
-    // TODO: replace X-Actor-Id with the authenticated principal once security is wired.
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public Biller add(
-            @RequestHeader("X-Actor-Id") String actorId, @RequestBody CreateBillerRequest r) {
-        String code = r.code() == null ? null : r.code().trim().toUpperCase();
-        Biller biller = new Biller(code, r.name(), r.category(), r.apiVersion(), true);
-        return service.add(actorId, biller, r.feeType());
-    }
+  // TODO: replace X-Actor-Id with the authenticated principal once security is wired.
+  @PostMapping
+  @ResponseStatus(HttpStatus.CREATED)
+  public Biller add(
+      @RequestHeader("X-Actor-Id") String actorId, @RequestBody CreateBillerRequest r) {
+    String code = r.code() == null ? null : r.code().trim().toUpperCase();
+    Biller biller = new Biller(code, r.name(), r.category(), r.apiVersion(), true);
+    return service.add(actorId, biller, r.feeType());
+  }
 
-    @PutMapping("/{code}")
-    public Biller edit(
-            @RequestHeader("X-Actor-Id") String actorId,
-            @PathVariable String code,
-            @RequestBody EditBillerRequest r) {
-        return service.edit(actorId, code.toUpperCase(), r.name(), r.category(), r.apiVersion());
-    }
+  @PutMapping("/{code}")
+  public Biller edit(
+      @RequestHeader("X-Actor-Id") String actorId,
+      @PathVariable String code,
+      @RequestBody EditBillerRequest r) {
+    return service.edit(actorId, code.toUpperCase(), r.name(), r.category(), r.apiVersion());
+  }
 
-    @PostMapping("/{code}/disable")
-    public Biller disable(
-            @RequestHeader("X-Actor-Id") String actorId, @PathVariable String code) {
-        return service.setActive(actorId, code.toUpperCase(), false);
-    }
+  @PostMapping("/{code}/disable")
+  public Biller disable(@RequestHeader("X-Actor-Id") String actorId, @PathVariable String code) {
+    return service.setActive(actorId, code.toUpperCase(), false);
+  }
 
-    @PostMapping("/{code}/enable")
-    public Biller enable(@RequestHeader("X-Actor-Id") String actorId, @PathVariable String code) {
-        return service.setActive(actorId, code.toUpperCase(), true);
-    }
+  @PostMapping("/{code}/enable")
+  public Biller enable(@RequestHeader("X-Actor-Id") String actorId, @PathVariable String code) {
+    return service.setActive(actorId, code.toUpperCase(), true);
+  }
 
-    @ExceptionHandler(BillerNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    public String notFound(BillerNotFoundException e) {
-        return e.getMessage();
-    }
+  @ExceptionHandler(BillerNotFoundException.class)
+  @ResponseStatus(HttpStatus.NOT_FOUND)
+  public String notFound(BillerNotFoundException e) {
+    return e.getMessage();
+  }
 
-    @ExceptionHandler(BillerAlreadyExistsException.class)
-    @ResponseStatus(HttpStatus.CONFLICT)
-    public String exists(BillerAlreadyExistsException e) {
-        return e.getMessage();
-    }
+  @ExceptionHandler(BillerAlreadyExistsException.class)
+  @ResponseStatus(HttpStatus.CONFLICT)
+  public String exists(BillerAlreadyExistsException e) {
+    return e.getMessage();
+  }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public String badRequest(IllegalArgumentException e) {
-        return e.getMessage();
-    }
+  @ExceptionHandler(IllegalArgumentException.class)
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  public String badRequest(IllegalArgumentException e) {
+    return e.getMessage();
+  }
 }
