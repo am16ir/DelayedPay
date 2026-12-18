@@ -132,6 +132,22 @@ class OpenApiDocsIntegrationTest {
                 .value(containsString("ROLE_ADMIN")))
         .andExpect(
             jsonPath("$.paths['/api/v1/admin/velocity-config'].put.description")
-                .value(containsString("ROLE_ADMIN")));
+                .value(containsString("ROLE_ADMIN")))
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.security[0].bearerAuth")
+                .exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.description")
+                .value(containsString("ROLE_ADMIN")))
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['200']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['400']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['401']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['403']").exists())
+        .andExpect(
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['503']").exists());
   }
 }

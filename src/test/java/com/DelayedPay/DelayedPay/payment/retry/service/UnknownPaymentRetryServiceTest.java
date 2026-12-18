@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -41,6 +42,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -456,6 +458,291 @@ class UnknownPaymentRetryServiceTest {
         .thenReturn(Optional.of(payment(PaymentState.UNKNOWN, 1)));
     assertTrue(service.runAttempt("PAY-400", 1).isEmpty());
     verifyNoInteractions(command, settlement, scheduler, events);
+  }
+
+  @Test
+  void confirmFromSettlement_unknownPayment_settlesOnceAndPublishesEventsAfterCommit() {
+    PaymentRetryStore store = mock(PaymentRetryStore.class);
+    UnknownPaymentRetryCommand command = mock(UnknownPaymentRetryCommand.class);
+    PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+    RetrySchedulerPort scheduler = mock(RetrySchedulerPort.class);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    AtomicBoolean committed = new AtomicBoolean(false);
+    AtomicBoolean publishedBeforeCommit = new AtomicBoolean(false);
+    PaymentRecord payment = payment(PaymentState.UNKNOWN, 0);
+    Instant now = UNKNOWN_AT.plus(Duration.ofMinutes(2));
+
+    when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(payment));
+    doAnswer(
+            inv -> {
+              if (!committed.get()) {
+                publishedBeforeCommit.set(true);
+              }
+              return null;
+            })
+        .when(events)
+        .publishEvent(any(Object.class));
+
+    UnknownPaymentRetryService service =
+        service(
+            store,
+            command,
+            settlement,
+            scheduler,
+            fakeTx(new AtomicBoolean(), committed),
+            events,
+            now);
+
+    assertTrue(service.confirmFromSettlement("  PAY-400  ", "  BR-SETTLE  "));
+    assertFalse(publishedBeforeCommit.get());
+    verify(settlement).settleCompleted(payment);
+    verify(store)
+        .updatePaymentState(
+            payment.transactionId(), PaymentState.COMPLETED, "BR-SETTLE", null, now);
+    verify(store).updateTransactionStatus(payment.transactionId(), "COMPLETED");
+    verify(store)
+        .recordTransition(
+            eq(payment.transactionId()),
+            eq(PaymentState.UNKNOWN),
+            eq(PaymentState.COMPLETED),
+            eq(JdbcPaymentRetryStore.TRIGGER_RECONCILIATION),
+            eq("Settlement file confirmed payment"),
+            eq(now));
+
+    ArgumentCaptor<Object> eventCaptor = ArgumentCaptor.forClass(Object.class);
+    verify(events, times(2)).publishEvent(eventCaptor.capture());
+    PaymentCompletedEvent completed = (PaymentCompletedEvent) eventCaptor.getAllValues().get(0);
+    assertEquals("PAY-400", completed.paymentReference());
+    assertEquals("BR-SETTLE", completed.billerReference());
+    PaymentResolvedEvent resolved = (PaymentResolvedEvent) eventCaptor.getAllValues().get(1);
+    assertEquals(PaymentState.COMPLETED, resolved.finalState());
+    verifyNoInteractions(command, scheduler);
+  }
+
+  @Test
+  void confirmFromSettlement_duplicateOrOtherState_isNoOp() {
+    for (PaymentState state :
+        List.of(
+            PaymentState.COMPLETED,
+            PaymentState.FAILED,
+            PaymentState.REFUNDED,
+            PaymentState.SENT_TO_BILLER)) {
+      PaymentRetryStore store = mock(PaymentRetryStore.class);
+      PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+      ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+      PaymentRecord payment = payment(state, 0);
+      when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(payment));
+
+      UnknownPaymentRetryService service =
+          service(
+              store,
+              mock(UnknownPaymentRetryCommand.class),
+              settlement,
+              mock(RetrySchedulerPort.class),
+              fakeTx(new AtomicBoolean(), new AtomicBoolean()),
+              events,
+              UNKNOWN_AT.plus(Duration.ofMinutes(2)));
+
+      assertFalse(service.confirmFromSettlement("PAY-400", "BR-SETTLE"));
+      verifyNoInteractions(settlement, events);
+      verify(store, never()).updatePaymentState(any(), any(), any(), any(), any());
+      verify(store, never()).insertRefundTransaction(any(), any());
+    }
+  }
+
+  @Test
+  void confirmAndFailFromSettlement_blankReferenceOrMissingPayment_isNoOp() {
+    PaymentRetryStore store = mock(PaymentRetryStore.class);
+    PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    UnknownPaymentRetryService service =
+        service(
+            store,
+            mock(UnknownPaymentRetryCommand.class),
+            settlement,
+            mock(RetrySchedulerPort.class),
+            fakeTx(new AtomicBoolean(), new AtomicBoolean()),
+            events,
+            UNKNOWN_AT);
+
+    assertFalse(service.confirmFromSettlement(null, "BR"));
+    assertFalse(service.confirmFromSettlement("   ", "BR"));
+    assertFalse(service.failFromSettlement(null, "reason"));
+    assertFalse(service.failFromSettlement("   ", "reason"));
+    verifyNoInteractions(store, settlement, events);
+
+    when(store.findByReferenceForUpdate("PAY-MISSING")).thenReturn(Optional.empty());
+    assertFalse(service.confirmFromSettlement("PAY-MISSING", "BR"));
+    assertFalse(service.failFromSettlement("PAY-MISSING", "reason"));
+    verifyNoInteractions(settlement, events);
+  }
+
+  @Test
+  void failFromSettlement_unknownPayment_releasesAndRefundsOnceAfterCommit() {
+    PaymentRetryStore store = mock(PaymentRetryStore.class);
+    UnknownPaymentRetryCommand command = mock(UnknownPaymentRetryCommand.class);
+    PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+    RetrySchedulerPort scheduler = mock(RetrySchedulerPort.class);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    AtomicBoolean committed = new AtomicBoolean(false);
+    AtomicBoolean publishedBeforeCommit = new AtomicBoolean(false);
+    PaymentRecord payment = payment(PaymentState.UNKNOWN, 0);
+    UUID refundTxId = UUID.randomUUID();
+    Instant now = UNKNOWN_AT.plus(Duration.ofMinutes(2));
+    String reason = "Marked FAILED in settlement file for 2026-12-17";
+
+    when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(payment));
+    when(store.refundExists(payment.transactionId())).thenReturn(false);
+    when(store.insertRefundTransaction(payment, now)).thenReturn(refundTxId);
+    doAnswer(
+            inv -> {
+              if (!committed.get()) {
+                publishedBeforeCommit.set(true);
+              }
+              return null;
+            })
+        .when(events)
+        .publishEvent(any(Object.class));
+
+    UnknownPaymentRetryService service =
+        service(
+            store,
+            command,
+            settlement,
+            scheduler,
+            fakeTx(new AtomicBoolean(), committed),
+            events,
+            now);
+
+    assertTrue(service.failFromSettlement(" PAY-400 ", reason));
+    assertFalse(publishedBeforeCommit.get());
+    verify(settlement).settleRefused(payment, "SETTLEMENT_FAILED", reason);
+
+    InOrder order = inOrder(store);
+    order
+        .verify(store)
+        .updatePaymentState(
+            eq(payment.transactionId()), eq(PaymentState.FAILED), eq(null), eq(reason), eq(now));
+    order
+        .verify(store)
+        .recordTransition(
+            eq(payment.transactionId()),
+            eq(PaymentState.UNKNOWN),
+            eq(PaymentState.FAILED),
+            eq(JdbcPaymentRetryStore.TRIGGER_RECONCILIATION),
+            eq(reason),
+            eq(now));
+    order.verify(store).refundExists(payment.transactionId());
+    order.verify(store).insertRefundTransaction(payment, now);
+    order.verify(store).insertRefund(refundTxId, payment.transactionId(), reason, now);
+    order
+        .verify(store)
+        .updatePaymentState(
+            eq(payment.transactionId()), eq(PaymentState.REFUNDED), eq(null), eq(reason), eq(now));
+    order.verify(store).updateTransactionStatus(payment.transactionId(), "REFUNDED");
+    order
+        .verify(store)
+        .recordTransition(
+            eq(payment.transactionId()),
+            eq(PaymentState.FAILED),
+            eq(PaymentState.REFUNDED),
+            eq(JdbcPaymentRetryStore.TRIGGER_RECONCILIATION),
+            eq("Settlement failed: hold released and refunded"),
+            eq(now));
+
+    ArgumentCaptor<Object> eventCaptor = ArgumentCaptor.forClass(Object.class);
+    verify(events, times(2)).publishEvent(eventCaptor.capture());
+    PaymentFailedEvent failed = (PaymentFailedEvent) eventCaptor.getAllValues().get(0);
+    assertEquals("PAY-400", failed.paymentReference());
+    assertEquals(reason, failed.failureReason());
+    PaymentResolvedEvent resolved = (PaymentResolvedEvent) eventCaptor.getAllValues().get(1);
+    assertEquals(PaymentState.REFUNDED, resolved.finalState());
+    verifyNoInteractions(command, scheduler);
+  }
+
+  @Test
+  void failFromSettlement_whenRefundExists_skipsDuplicateRefundButResolvesState() {
+    PaymentRetryStore store = mock(PaymentRetryStore.class);
+    PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    PaymentRecord payment = payment(PaymentState.UNKNOWN, 0);
+    Instant now = UNKNOWN_AT.plus(Duration.ofMinutes(2));
+    String reason = "Missing from settlement file for 2026-12-17";
+
+    when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(payment));
+    when(store.refundExists(payment.transactionId())).thenReturn(true);
+
+    UnknownPaymentRetryService service =
+        service(
+            store,
+            mock(UnknownPaymentRetryCommand.class),
+            settlement,
+            mock(RetrySchedulerPort.class),
+            fakeTx(new AtomicBoolean(), new AtomicBoolean()),
+            events,
+            now);
+
+    assertTrue(service.failFromSettlement("PAY-400", reason));
+    verify(settlement).settleRefused(payment, "SETTLEMENT_FAILED", reason);
+    verify(store, never()).insertRefundTransaction(any(), any());
+    verify(store, never()).insertRefund(any(), any(), any(), any());
+    verify(store)
+        .updatePaymentState(
+            eq(payment.transactionId()), eq(PaymentState.REFUNDED), eq(null), eq(reason), eq(now));
+    verify(events).publishEvent(any(PaymentFailedEvent.class));
+    verify(events).publishEvent(any(PaymentResolvedEvent.class));
+  }
+
+  @Test
+  void failFromSettlement_duplicateOrOtherState_isNoOp() {
+    for (PaymentState state :
+        List.of(PaymentState.REFUNDED, PaymentState.FAILED, PaymentState.COMPLETED)) {
+      PaymentRetryStore store = mock(PaymentRetryStore.class);
+      PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+      ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+      PaymentRecord payment = payment(state, 0);
+      when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(payment));
+
+      UnknownPaymentRetryService service =
+          service(
+              store,
+              mock(UnknownPaymentRetryCommand.class),
+              settlement,
+              mock(RetrySchedulerPort.class),
+              fakeTx(new AtomicBoolean(), new AtomicBoolean()),
+              events,
+              UNKNOWN_AT.plus(Duration.ofMinutes(2)));
+
+      assertFalse(service.failFromSettlement("PAY-400", "reason"));
+      verifyNoInteractions(settlement, events);
+      verify(store, never()).refundExists(any());
+      verify(store, never()).insertRefundTransaction(any(), any());
+    }
+  }
+
+  @Test
+  void failFromSettlement_blankReason_usesFallbackReason() {
+    PaymentRetryStore store = mock(PaymentRetryStore.class);
+    PaymentSettlementPort settlement = mock(PaymentSettlementPort.class);
+    PaymentRecord payment = payment(PaymentState.UNKNOWN, 0);
+    Instant now = UNKNOWN_AT.plus(Duration.ofMinutes(2));
+
+    when(store.findByReferenceForUpdate("PAY-400")).thenReturn(Optional.of(payment));
+    when(store.refundExists(payment.transactionId())).thenReturn(true);
+
+    UnknownPaymentRetryService service =
+        service(
+            store,
+            mock(UnknownPaymentRetryCommand.class),
+            settlement,
+            mock(RetrySchedulerPort.class),
+            fakeTx(new AtomicBoolean(), new AtomicBoolean()),
+            mock(ApplicationEventPublisher.class),
+            now);
+
+    assertTrue(service.failFromSettlement("PAY-400", "   "));
+    verify(settlement)
+        .settleRefused(payment, "SETTLEMENT_FAILED", "Settlement marked payment as failed");
   }
 
   private static UnknownPaymentRetryService service(
