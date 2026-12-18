@@ -33,6 +33,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class UnknownPaymentRetryService {
 
   private static final Logger log = LoggerFactory.getLogger(UnknownPaymentRetryService.class);
+  private static final String RECONCILIATION_ACTOR_ID = "SYSTEM";
+  private static final String RECONCILIATION_ACTOR_COMPONENT = "RECONCILIATION";
 
   private final PaymentRetryStore store;
   private final UnknownPaymentRetryCommand command;
@@ -124,7 +126,9 @@ public class UnknownPaymentRetryService {
                     commandResult,
                     now,
                     JdbcPaymentRetryStore.TRIGGER_RETRY_SCHEDULER,
-                    "Attempt " + expectedAttemptNumber + ": Confirmed by biller on retry");
+                    "Attempt " + expectedAttemptNumber + ": Confirmed by biller on retry",
+                    PaymentSettlementPort.RETRY_ACTOR_ID,
+                    PaymentSettlementPort.RETRY_ACTOR_COMPONENT);
             case REFUSED ->
                 handleRefused(
                     locked,
@@ -134,7 +138,9 @@ public class UnknownPaymentRetryService {
                     "Attempt " + expectedAttemptNumber + ": ",
                     "Attempt "
                         + expectedAttemptNumber
-                        + ": Hold released and refunded after biller refusal");
+                        + ": Hold released and refunded after biller refusal",
+                    PaymentSettlementPort.RETRY_ACTOR_ID,
+                    PaymentSettlementPort.RETRY_ACTOR_COMPONENT);
             case STILL_UNKNOWN ->
                 handleStillUnknown(locked, commandResult, now, expectedAttemptNumber);
           });
@@ -170,7 +176,9 @@ public class UnknownPaymentRetryService {
               new CommandResult(Outcome.CONFIRMED, normalizedBillerReference, null, null),
               now,
               JdbcPaymentRetryStore.TRIGGER_RECONCILIATION,
-              "Settlement file confirmed payment");
+              "Settlement file confirmed payment",
+              RECONCILIATION_ACTOR_ID,
+              RECONCILIATION_ACTOR_COMPONENT);
           return true;
         }));
   }
@@ -206,7 +214,9 @@ public class UnknownPaymentRetryService {
               now,
               JdbcPaymentRetryStore.TRIGGER_RECONCILIATION,
               "",
-              "Settlement failed: hold released and refunded");
+              "Settlement failed: hold released and refunded",
+              RECONCILIATION_ACTOR_ID,
+              RECONCILIATION_ACTOR_COMPONENT);
           return true;
         }));
   }
@@ -223,9 +233,11 @@ public class UnknownPaymentRetryService {
       CommandResult result,
       Instant now,
       String trigger,
-      String transitionReason) {
+      String transitionReason,
+      String actorId,
+      String actorComponent) {
     PaymentState nextState = PaymentStateMachine.of(locked.state()).onBillerConfirmed();
-    settlementPort.settleCompleted(locked);
+    settlementPort.settleCompleted(locked, actorId, actorComponent);
     store.updatePaymentState(
         locked.transactionId(), nextState, result.billerReference(), null, now);
     store.updateTransactionStatus(locked.transactionId(), nextState.name());
@@ -264,7 +276,9 @@ public class UnknownPaymentRetryService {
       Instant now,
       String trigger,
       String transitionReasonPrefix,
-      String refundTransitionReason) {
+      String refundTransitionReason,
+      String actorId,
+      String actorComponent) {
     PaymentState failedState = PaymentStateMachine.of(locked.state()).onBillerRefused();
     String reasonCode =
         result.errorCode() != null && !result.errorCode().isBlank()
@@ -276,7 +290,7 @@ public class UnknownPaymentRetryService {
             : reasonCode;
     String reason = RetryPolicy.truncate(rawReason, RetryPolicy.MAX_REASON_LENGTH);
 
-    settlementPort.settleRefused(locked, reasonCode, reason);
+    settlementPort.settleRefused(locked, reasonCode, reason, actorId, actorComponent);
     store.updatePaymentState(
         locked.transactionId(), failedState, result.billerReference(), reason, now);
     store.recordTransition(

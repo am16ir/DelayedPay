@@ -9,8 +9,8 @@ import java.util.Objects;
 
 public class WalletPaymentSettlementAdapter implements PaymentSettlementPort {
 
-  public static final String ACTOR_ID = "RETRY_SCHEDULER";
-  public static final String ACTOR_COMPONENT = "RETRY_SCHEDULER";
+  public static final String ACTOR_ID = PaymentSettlementPort.RETRY_ACTOR_ID;
+  public static final String ACTOR_COMPONENT = PaymentSettlementPort.RETRY_ACTOR_COMPONENT;
 
   private final WalletOperations walletOperations;
   private final CommissionPort commissionPort;
@@ -22,14 +22,16 @@ public class WalletPaymentSettlementAdapter implements PaymentSettlementPort {
   }
 
   @Override
-  public void settleCompleted(PaymentRecord payment) {
+  public void settleCompleted(PaymentRecord payment, String actorId, String actorComponent) {
     Objects.requireNonNull(payment, "payment must not be null");
+    Objects.requireNonNull(actorId, "actorId must not be null");
+    Objects.requireNonNull(actorComponent, "actorComponent must not be null");
     walletOperations.captureHold(
         payment.transactionId(),
         payment.principalAmount(),
         payment.feeAmount(),
-        ACTOR_ID,
-        ACTOR_COMPONENT);
+        actorId,
+        actorComponent);
 
     if (payment.isAgentTerminal()
         && payment.feeAmount() != null
@@ -37,19 +39,26 @@ public class WalletPaymentSettlementAdapter implements PaymentSettlementPort {
       BigDecimal commission = commissionPort.resolveCommission(payment.feeAmount());
       if (commission != null && commission.compareTo(BigDecimal.ZERO) > 0) {
         walletOperations.creditCommission(
-            payment.accountId(), payment.transactionId(), commission, ACTOR_ID, ACTOR_COMPONENT);
+            payment.accountId(), payment.transactionId(), commission, actorId, actorComponent);
       }
     }
   }
 
   @Override
-  public void settleRefused(PaymentRecord payment, String reasonCode, String details) {
+  public void settleRefused(
+      PaymentRecord payment,
+      String reasonCode,
+      String details,
+      String actorId,
+      String actorComponent) {
     Objects.requireNonNull(payment, "payment must not be null");
+    Objects.requireNonNull(actorId, "actorId must not be null");
+    Objects.requireNonNull(actorComponent, "actorComponent must not be null");
     walletOperations.releaseHold(
         payment.transactionId(),
         RetryPolicy.truncate(reasonCode, 100),
         RetryPolicy.truncate(details, RetryPolicy.MAX_REASON_LENGTH),
-        ACTOR_ID,
-        ACTOR_COMPONENT);
+        actorId,
+        actorComponent);
   }
 }

@@ -323,7 +323,11 @@ class UnknownPaymentRetryServiceTest {
 
     assertEquals(Optional.of(Outcome.CONFIRMED), service.runAttempt("PAY-400", 1));
     assertFalse(publishedBeforeCommit.get());
-    verify(settlement).settleCompleted(payment);
+    verify(settlement)
+        .settleCompleted(
+            payment,
+            PaymentSettlementPort.RETRY_ACTOR_ID,
+            PaymentSettlementPort.RETRY_ACTOR_COMPONENT);
     verify(store)
         .updatePaymentState(payment.transactionId(), PaymentState.COMPLETED, "BR-OK", null, now);
     verify(store).updateTransactionStatus(payment.transactionId(), "COMPLETED");
@@ -371,7 +375,13 @@ class UnknownPaymentRetryServiceTest {
             now);
 
     assertEquals(Optional.of(Outcome.REFUSED), service.runAttempt("PAY-400", 1));
-    verify(settlement).settleRefused(eq(payment), eq("DECLINED"), anyString());
+    verify(settlement)
+        .settleRefused(
+            eq(payment),
+            eq("DECLINED"),
+            anyString(),
+            eq(PaymentSettlementPort.RETRY_ACTOR_ID),
+            eq(PaymentSettlementPort.RETRY_ACTOR_COMPONENT));
 
     InOrder order = inOrder(store);
     order
@@ -495,7 +505,7 @@ class UnknownPaymentRetryServiceTest {
 
     assertTrue(service.confirmFromSettlement("  PAY-400  ", "  BR-SETTLE  "));
     assertFalse(publishedBeforeCommit.get());
-    verify(settlement).settleCompleted(payment);
+    verify(settlement).settleCompleted(payment, "SYSTEM", "RECONCILIATION");
     verify(store)
         .updatePaymentState(
             payment.transactionId(), PaymentState.COMPLETED, "BR-SETTLE", null, now);
@@ -616,7 +626,8 @@ class UnknownPaymentRetryServiceTest {
 
     assertTrue(service.failFromSettlement(" PAY-400 ", reason));
     assertFalse(publishedBeforeCommit.get());
-    verify(settlement).settleRefused(payment, "SETTLEMENT_FAILED", reason);
+    verify(settlement)
+        .settleRefused(payment, "SETTLEMENT_FAILED", reason, "SYSTEM", "RECONCILIATION");
 
     InOrder order = inOrder(store);
     order
@@ -683,7 +694,8 @@ class UnknownPaymentRetryServiceTest {
             now);
 
     assertTrue(service.failFromSettlement("PAY-400", reason));
-    verify(settlement).settleRefused(payment, "SETTLEMENT_FAILED", reason);
+    verify(settlement)
+        .settleRefused(payment, "SETTLEMENT_FAILED", reason, "SYSTEM", "RECONCILIATION");
     verify(store, never()).insertRefundTransaction(any(), any());
     verify(store, never()).insertRefund(any(), any(), any(), any());
     verify(store)
@@ -742,7 +754,12 @@ class UnknownPaymentRetryServiceTest {
 
     assertTrue(service.failFromSettlement("PAY-400", "   "));
     verify(settlement)
-        .settleRefused(payment, "SETTLEMENT_FAILED", "Settlement marked payment as failed");
+        .settleRefused(
+            payment,
+            "SETTLEMENT_FAILED",
+            "Settlement marked payment as failed",
+            "SYSTEM",
+            "RECONCILIATION");
   }
 
   private static UnknownPaymentRetryService service(
