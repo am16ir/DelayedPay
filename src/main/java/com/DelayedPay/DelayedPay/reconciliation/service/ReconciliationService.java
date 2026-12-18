@@ -32,9 +32,7 @@ public class ReconciliationService {
   private final Clock clock;
 
   public ReconciliationService(
-      PayLinkPaymentLookup paymentLookup,
-      ApplicationEventPublisher eventPublisher,
-      Clock clock) {
+      PayLinkPaymentLookup paymentLookup, ApplicationEventPublisher eventPublisher, Clock clock) {
     this.paymentLookup = paymentLookup;
     this.eventPublisher = eventPublisher;
     this.clock = clock;
@@ -73,7 +71,8 @@ public class ReconciliationService {
       if (payLink == null
           || payLink.paymentReference() == null
           || payLink.paymentReference().isBlank()) {
-        throw new IllegalStateException("PayLink payment record paymentReference must not be blank");
+        throw new IllegalStateException(
+            "PayLink payment record paymentReference must not be blank");
       }
 
       String payLinkRef = payLink.paymentReference().trim();

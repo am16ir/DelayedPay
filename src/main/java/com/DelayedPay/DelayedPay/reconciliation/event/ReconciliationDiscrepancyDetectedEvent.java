@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 public record ReconciliationDiscrepancyDetectedEvent(
-        String billerCode,
-        LocalDate settlementDate,
-        ReconciliationDiscrepancy discrepancy,
-        Instant occurredAt) {}
+    String billerCode,
+    LocalDate settlementDate,
+    ReconciliationDiscrepancy discrepancy,
+    Instant occurredAt) {}
