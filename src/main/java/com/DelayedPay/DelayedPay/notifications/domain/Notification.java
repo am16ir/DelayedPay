@@ -117,4 +117,29 @@ public class Notification {
   public Instant getUpdatedAt() {
     return updatedAt;
   }
+
+  public void recordAttempt(Instant attemptedAt, String error) {
+    this.attempts++;
+    this.lastAttemptAt = attemptedAt;
+    this.lastError = error;
+    this.updatedAt = attemptedAt;
+  }
+
+  public void markDelivered(Instant attemptedAt) {
+    this.status = NotificationStatus.DELIVERED;
+    this.nextAttemptAt = null;
+    this.lastError = null;
+    this.updatedAt = attemptedAt;
+  }
+
+  public void markUndelivered(Instant attemptedAt) {
+    this.status = NotificationStatus.UNDELIVERED;
+    this.nextAttemptAt = null;
+    this.updatedAt = attemptedAt;
+  }
+
+  public void scheduleRetry(Instant nextAttemptAt) {
+    this.nextAttemptAt = Objects.requireNonNull(nextAttemptAt);
+    this.updatedAt = Instant.now();
+  }
 }

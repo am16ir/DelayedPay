@@ -3,7 +3,9 @@ package com.DelayedPay.DelayedPay.fees.domain;
 import com.DelayedPay.DelayedPay.shared.interfaces.FeeStrategy;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import org.springframework.stereotype.Service;
 
+@Service
 public class FeeService {
   private final FeeConfigProvider configProvider;
   private final BillerFeeTypeLookup feeTypes;
