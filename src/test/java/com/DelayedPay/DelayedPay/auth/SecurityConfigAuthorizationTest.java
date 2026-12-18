@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +16,8 @@ import com.DelayedPay.DelayedPay.audit.service.AuditLogger;
 import com.DelayedPay.DelayedPay.billercatalog.api.BillerAdminController;
 import com.DelayedPay.DelayedPay.billercatalog.application.BillerAdminService;
 import com.DelayedPay.DelayedPay.billercatalog.domain.Biller;
+import com.DelayedPay.DelayedPay.billercatalog.domain.BillerAlreadyExistsException;
+import com.DelayedPay.DelayedPay.billercatalog.domain.BillerNotFoundException;
 import com.DelayedPay.DelayedPay.billerintegration.adapters.TopUpNetAdapter;
 import com.DelayedPay.DelayedPay.billerintegration.controllers.AsyncBillerCallbackHandler;
 import com.DelayedPay.DelayedPay.billerintegration.controllers.TopUpNetCallbackController;
@@ -126,6 +129,65 @@ class SecurityConfigAuthorizationTest {
         .andExpect(status().isUnauthorized());
 
     verifyNoInteractions(billerAdminService);
+  }
+
+  @Test
+  void adminAddDuplicateBillerReturnsConflictJson() throws Exception {
+    when(billerAdminService.add(eq("admin-1"), any(Biller.class), eq("FIXED")))
+        .thenThrow(new BillerAlreadyExistsException("TEST"));
+
+    mockMvc
+        .perform(
+            post("/api/admin/billers")
+                .with(authentication(authenticationFor(Role.ADMIN)))
+                .header("X-Actor-Id", "admin-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"code\":\"TEST\",\"name\":\"Test Biller\",\"category\":\"UTILITY\",\"apiVersion\":\"v1\",\"feeType\":\"FIXED\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.status").value(409))
+        .andExpect(jsonPath("$.error").value("BILLER_ALREADY_EXISTS"))
+        .andExpect(jsonPath("$.path").value("/api/admin/billers"));
+  }
+
+  @Test
+  void adminEditUnknownBillerReturnsNotFoundJson() throws Exception {
+    when(billerAdminService.edit(
+            eq("admin-1"), eq("NOPE"), eq("Missing Biller"), eq("UTILITY"), eq("v1")))
+        .thenThrow(new BillerNotFoundException("NOPE"));
+
+    mockMvc
+        .perform(
+            put("/api/admin/billers/{code}", "NOPE")
+                .with(authentication(authenticationFor(Role.ADMIN)))
+                .header("X-Actor-Id", "admin-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"name\":\"Missing Biller\",\"category\":\"UTILITY\",\"apiVersion\":\"v1\"}"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.status").value(404))
+        .andExpect(jsonPath("$.error").value("BILLER_NOT_FOUND"))
+        .andExpect(jsonPath("$.path").value("/api/admin/billers/NOPE"));
+  }
+
+  @Test
+  void adminAddBillerWithInvalidFeeTypeReturnsBadRequestJson() throws Exception {
+    when(billerAdminService.add(eq("admin-1"), any(Biller.class), eq("UNKNOWN")))
+        .thenThrow(
+            new IllegalArgumentException("feeType must be one of [FIXED, PERCENTAGE, TIERED]"));
+
+    mockMvc
+        .perform(
+            post("/api/admin/billers")
+                .with(authentication(authenticationFor(Role.ADMIN)))
+                .header("X-Actor-Id", "admin-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"code\":\"TEST\",\"name\":\"Test Biller\",\"category\":\"UTILITY\",\"apiVersion\":\"v1\",\"feeType\":\"UNKNOWN\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.status").value(400))
+        .andExpect(jsonPath("$.error").value("BAD_REQUEST"))
+        .andExpect(jsonPath("$.path").value("/api/admin/billers"));
   }
 
   @Test

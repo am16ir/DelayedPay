@@ -5,6 +5,7 @@ import com.DelayedPay.DelayedPay.accounts.service.CustomerRegistrationService;
 import com.DelayedPay.DelayedPay.auth.AuthService;
 import com.DelayedPay.DelayedPay.auth.AuthTokenResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -76,7 +77,36 @@ public class AuthController {
   }
 
   public record RegisterCustomerRequest(
-      String fullName, String mobileNumber, String nationalId, String password) {}
+      @Schema(
+              description = "Customer full name",
+              example = "Ahmed Ali",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String fullName,
+      @Schema(
+              description = "11-digit Egyptian mobile number",
+              example = "01012345678",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String mobileNumber,
+      @Schema(
+              description = "14-digit Egyptian national ID",
+              example = "30001010100010",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String nationalId,
+      @Schema(
+              description = "Password of at least 8 characters",
+              example = "Password123",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String password) {}
 
-  public record LoginRequest(String identifier, String password) {}
+  public record LoginRequest(
+      @Schema(
+              description = "Customer mobile number, agent code, or admin employee code",
+              example = "01012345678",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String identifier,
+      @Schema(
+              description = "Account password",
+              example = "Password123",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String password) {}
 }

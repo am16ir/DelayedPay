@@ -1,9 +1,7 @@
 package com.DelayedPay.DelayedPay.billercatalog.api;
 
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerCatalog;
-import com.DelayedPay.DelayedPay.billercatalog.domain.BillerDisabledException;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerInputField;
-import com.DelayedPay.DelayedPay.billercatalog.domain.BillerNotFoundException;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerView;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,12 +10,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -63,18 +58,6 @@ public class BillerController {
   })
   public BillerView getBiller(@PathVariable String code) {
     return catalog.getBillerView(code.toUpperCase());
-  }
-
-  @ExceptionHandler(BillerNotFoundException.class)
-  @ResponseStatus(HttpStatus.NOT_FOUND)
-  public String notFound(BillerNotFoundException e) {
-    return e.getMessage();
-  }
-
-  @ExceptionHandler(BillerDisabledException.class)
-  @ResponseStatus(HttpStatus.CONFLICT)
-  public String disabled(BillerDisabledException e) {
-    return e.getMessage();
   }
 
   @GetMapping("/{code}/fields")

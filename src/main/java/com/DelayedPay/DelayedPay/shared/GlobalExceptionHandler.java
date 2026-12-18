@@ -2,6 +2,10 @@ package com.DelayedPay.DelayedPay.shared;
 
 import com.DelayedPay.DelayedPay.audit.service.AuditLogger;
 import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
+import com.DelayedPay.DelayedPay.billercatalog.domain.BillerAlreadyExistsException;
+import com.DelayedPay.DelayedPay.billercatalog.domain.BillerDisabledException;
+import com.DelayedPay.DelayedPay.billercatalog.domain.BillerNotFoundException;
+import com.DelayedPay.DelayedPay.billinquiry.domain.BillerUnavailableException;
 import com.DelayedPay.DelayedPay.payment.domain.InvalidPaymentReferenceException;
 import com.DelayedPay.DelayedPay.payment.domain.PaymentNotFoundException;
 import com.DelayedPay.DelayedPay.payment.service.PaymentHistoryService;
@@ -84,6 +88,30 @@ public class GlobalExceptionHandler {
   public ResponseEntity<ApiErrorResponse> handleInvalidSettlementFile(
       InvalidSettlementFileException ex, HttpServletRequest request) {
     return build(HttpStatus.BAD_REQUEST, "INVALID_SETTLEMENT_FILE", ex.getMessage(), request);
+  }
+
+  @ExceptionHandler(BillerNotFoundException.class)
+  public ResponseEntity<ApiErrorResponse> handleBillerNotFound(
+      BillerNotFoundException ex, HttpServletRequest request) {
+    return build(HttpStatus.NOT_FOUND, "BILLER_NOT_FOUND", ex.getMessage(), request);
+  }
+
+  @ExceptionHandler(BillerDisabledException.class)
+  public ResponseEntity<ApiErrorResponse> handleBillerDisabled(
+      BillerDisabledException ex, HttpServletRequest request) {
+    return build(HttpStatus.CONFLICT, "BILLER_DISABLED", ex.getMessage(), request);
+  }
+
+  @ExceptionHandler(BillerAlreadyExistsException.class)
+  public ResponseEntity<ApiErrorResponse> handleBillerAlreadyExists(
+      BillerAlreadyExistsException ex, HttpServletRequest request) {
+    return build(HttpStatus.CONFLICT, "BILLER_ALREADY_EXISTS", ex.getMessage(), request);
+  }
+
+  @ExceptionHandler(BillerUnavailableException.class)
+  public ResponseEntity<ApiErrorResponse> handleBillerUnavailable(
+      BillerUnavailableException ex, HttpServletRequest request) {
+    return build(HttpStatus.SERVICE_UNAVAILABLE, "BILLER_UNAVAILABLE", ex.getMessage(), request);
   }
 
   @ExceptionHandler(PaymentNotFoundException.class)

@@ -11,6 +11,7 @@ import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -144,7 +145,14 @@ public class AccountAdminController {
     return ResponseEntity.status(HttpStatus.CREATED).body(LedgerEntryResponse.from(reversal));
   }
 
-  public record ReasonRequest(String reason) {}
+  public record ReasonRequest(
+      @Schema(
+              description =
+                  "Reason for the administrative action (10-500 characters for block/unblock,"
+                      + " non-blank for ledger reversal)",
+              example = "Suspected fraudulent activity",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String reason) {}
 
   public record AccountBlockResponse(
       UUID blockId,
