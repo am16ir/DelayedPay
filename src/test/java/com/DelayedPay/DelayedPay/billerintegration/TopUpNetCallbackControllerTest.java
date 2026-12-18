@@ -25,6 +25,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class TopUpNetCallbackControllerTest {
 
+  private static final String WEBHOOK_SECRET = "test-webhook-secret";
+
   private TopUpNetAdapter topUpNetAdapter;
   private ObjectProvider<AsyncBillerCallbackHandler> callbackHandlerProvider;
   private AsyncBillerCallbackHandler callbackHandler;
@@ -38,7 +40,7 @@ class TopUpNetCallbackControllerTest {
     callbackHandler = mock(AsyncBillerCallbackHandler.class);
 
     TopUpNetCallbackController controller =
-        new TopUpNetCallbackController(topUpNetAdapter, callbackHandlerProvider);
+        new TopUpNetCallbackController(topUpNetAdapter, callbackHandlerProvider, WEBHOOK_SECRET);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
@@ -47,6 +49,7 @@ class TopUpNetCallbackControllerTest {
     mockMvc
         .perform(
             post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, WEBHOOK_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reference\":\"  \",\"status\":\"success\"}"))
         .andExpect(status().isBadRequest());
@@ -54,6 +57,7 @@ class TopUpNetCallbackControllerTest {
     mockMvc
         .perform(
             post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, WEBHOOK_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reference\":\"PAY-1\",\"status\":\"\"}"))
         .andExpect(status().isBadRequest());
@@ -72,6 +76,7 @@ class TopUpNetCallbackControllerTest {
     mockMvc
         .perform(
             post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, WEBHOOK_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reference\":\"  PAY-1  \",\"status\":\"  SUCCESS  \"}"))
         .andExpect(status().isOk());
@@ -95,6 +100,7 @@ class TopUpNetCallbackControllerTest {
     mockMvc
         .perform(
             post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, WEBHOOK_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"reference\":\"PAY-2\",\"status\":\"failed\",\"providerTxId\":\"  TX-99  \",\"reason\":\"Declined\"}"))
@@ -117,9 +123,47 @@ class TopUpNetCallbackControllerTest {
     mockMvc
         .perform(
             post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, WEBHOOK_SECRET)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"reference\":\"PAY-3\",\"status\":\"success\",\"providerTxId\":\"TX-1\"}"))
         .andExpect(status().isServiceUnavailable());
+  }
+
+  @Test
+  void receiveCallback_whenWebhookSecretMissingOrWrong_returns401() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/callbacks/topupnet")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reference\":\"PAY-4\",\"status\":\"success\"}"))
+        .andExpect(status().isUnauthorized());
+
+    mockMvc
+        .perform(
+            post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, "wrong-webhook-secret")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reference\":\"PAY-4\",\"status\":\"success\"}"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(topUpNetAdapter, callbackHandler);
+  }
+
+  @Test
+  void receiveCallback_whenConfiguredSecretBlank_failsClosedWith401() throws Exception {
+    TopUpNetCallbackController controller =
+        new TopUpNetCallbackController(topUpNetAdapter, callbackHandlerProvider, "  ");
+    MockMvc blankSecretMvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+    blankSecretMvc
+        .perform(
+            post("/api/v1/callbacks/topupnet")
+                .header(TopUpNetCallbackController.WEBHOOK_SECRET_HEADER, "anything")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reference\":\"PAY-5\",\"status\":\"success\"}"))
+        .andExpect(status().isUnauthorized());
+
+    verifyNoInteractions(topUpNetAdapter, callbackHandler);
   }
 }
