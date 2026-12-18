@@ -1,3 +1,4 @@
+import java.io.Console;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.ConnectException;
@@ -9,10 +10,18 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -169,7 +178,9 @@ public final class DelayedPayCli {
   private void run() {
     System.out.println("DelayedPay CLI demo client");
     System.out.println("Base URL: " + baseUrl);
-    System.out.println("Type 0 in any submenu to go back. No data is persisted.");
+    System.out.println("Type 0 in any submenu to go back.");
+    System.out.println(
+        "CLI session state is not saved locally, but mutating API calls persist to the backend.");
     while (true) {
       printMainMenu();
       String choice = readLine("Select> ");
@@ -237,7 +248,7 @@ public final class DelayedPayCli {
     System.out.println("7) Admin (KYC, users, ledger, billers)");
     System.out.println(
         "8) Demo / Callback helper (TopUpNet success/failure/duplicate callback)");
-    System.out.println("9) Quick config (Change base URL / view active settings)");
+    System.out.println("9) CLI settings (Change base URL / view active settings)");
     System.out.println("0) Exit");
   }
 
@@ -306,8 +317,12 @@ public final class DelayedPayCli {
     if (nationalId == null) {
       return;
     }
-    String password = readRequired("Password (at least 8 characters)");
+    String password = readPassword("Password (at least 8 characters)");
     if (password == null) {
+      return;
+    }
+    if (password.isBlank()) {
+      System.out.println("Password must not be blank.");
       return;
     }
     if (password.length() < 8) {
@@ -339,13 +354,20 @@ public final class DelayedPayCli {
 
   private void login() {
     printHeader("Login");
+    System.out.println(
+        "Seed hints: admin EMP-ADMIN-01 / AdminPass#2026, agent AGT-CAIRO-01 / AgentPass#2026.");
+    System.out.println("Customers must register first, then log in with their mobile number.");
     String loginIdentifier =
         readRequired("Identifier (customer mobile / agent code / admin employee code)");
     if (loginIdentifier == null) {
       return;
     }
-    String password = readRequired("Password");
+    String password = readPassword("Password");
     if (password == null) {
+      return;
+    }
+    if (password.isBlank()) {
+      System.out.println("Password must not be blank.");
       return;
     }
 
@@ -565,8 +587,14 @@ public final class DelayedPayCli {
     if (to == null) {
       return;
     }
-    int page = readInt("Page", 0, 0, Integer.MAX_VALUE);
-    int size = readInt("Size", 20, 1, 100);
+    Integer page = readInt("Page", 0, 0, Integer.MAX_VALUE);
+    if (page == null) {
+      return;
+    }
+    Integer size = readInt("Size", 20, 1, 100);
+    if (size == null) {
+      return;
+    }
 
     if (!type.isBlank()) {
       type = type.toUpperCase(Locale.ROOT);
@@ -607,7 +635,10 @@ public final class DelayedPayCli {
     }
     printHeader("Card top-up");
     BigDecimal amount =
-        readAmount("Amount in EGP (min 5.00; BASIC max 5000.00)", new BigDecimal("100.00"));
+        readAmount(
+            "Amount in EGP (min 5.00; BASIC max 5000.00; VERIFIED max 10000.00)",
+            new BigDecimal("100.00"),
+            new BigDecimal("5.00"));
     if (amount == null) {
       return;
     }
@@ -620,14 +651,21 @@ public final class DelayedPayCli {
     if (cardNumber == null) {
       return;
     }
-    String expiry =
-        readPattern(
-            "Expiry (MM/YY)",
-            EXPIRY_MONTH_YEAR,
-            "Expiry must be MM/YY.",
-            "12/30");
-    if (expiry == null) {
-      return;
+    String expiry;
+    while (true) {
+      expiry =
+          readPattern(
+              "Expiry (MM/YY)",
+              EXPIRY_MONTH_YEAR,
+              "Expiry must be MM/YY.",
+              "12/30");
+      if (expiry == null) {
+        return;
+      }
+      if (!isExpiredCardExpiry(expiry)) {
+        break;
+      }
+      System.out.println("Card is expired: " + expiry + ". Enter a future expiry.");
     }
     String cvv =
         readPattern("CVV (3 digits)", THREE_DIGITS, "CVV must be exactly 3 digits.", "123");
@@ -646,7 +684,7 @@ public final class DelayedPayCli {
             .put("cardNumber", cardNumber)
             .put("expiryMonthYear", expiry)
             .put("cvv", cvv);
-    ApiResponse response = send("POST", "/api/v1/top-ups/card", body.build(), null, true);
+    ApiResponse response = send("POST", "/api/v1/top-ups/card", body.build(), null, true, false);
     printReplayHint(response);
   }
 
@@ -689,6 +727,13 @@ public final class DelayedPayCli {
     send("GET", "/api/billers", null, null, true);
   }
 
+  private void adminListBillers() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    send("GET", "/api/admin/billers", null, null, true);
+  }
+
   private void getBillerDetails() {
     if (!ensureAuth()) {
       return;
@@ -728,6 +773,7 @@ public final class DelayedPayCli {
           "Backend contract: idempotency is the JSON field `idempotencyKey` (no Idempotency-Key header).");
       System.out.println("1) Submit payment (CUSTOMER flow)");
       System.out.println("2) Submit payment (AGENT flow; prompts for customerPhone)");
+      System.out.println("3) Bill inquiry (fee preview before payment)");
       System.out.println("0) Back");
       String choice = readLine("Payments> ");
       if (choice == null) {
@@ -740,12 +786,15 @@ public final class DelayedPayCli {
         case "2":
           submitPayment(true);
           break;
+        case "3":
+          billInquiry();
+          break;
         case "0":
           return;
         case "":
           break;
         default:
-          System.out.println("Unknown option. Enter 0-2.");
+          System.out.println("Unknown option. Enter 0-3.");
           break;
       }
     }
@@ -828,6 +877,50 @@ public final class DelayedPayCli {
     }
   }
 
+  private void billInquiry() {
+    if (!ensureAuth()) {
+      return;
+    }
+    if (role != null && !role.equalsIgnoreCase("CUSTOMER") && !role.equalsIgnoreCase("AGENT")) {
+      System.out.println(
+          "Note: current role is "
+              + role
+              + ", but bill inquiry expects CUSTOMER or AGENT. Sending anyway so the server response is visible.");
+    }
+    printHeader("Bill inquiry");
+    String billerCode = readRequired("Biller code (e.g. ELECTROCO)");
+    if (billerCode == null) {
+      return;
+    }
+    String billRef = readMaxLength("Bill reference (max 100 chars)", 100);
+    if (billRef == null) {
+      return;
+    }
+    String amountInput = readOptional("Amount in EGP (optional; only for top-up billers)", "");
+    if (amountInput == null) {
+      return;
+    }
+    JsonBody body =
+        new JsonBody()
+            .put("billerCode", billerCode.trim().toUpperCase(Locale.ROOT))
+            .put("billRef", billRef);
+    if (!amountInput.isBlank()) {
+      BigDecimal amount;
+      try {
+        amount = new BigDecimal(amountInput);
+      } catch (NumberFormatException ex) {
+        System.out.println("Invalid amount: " + amountInput);
+        return;
+      }
+      if (amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) {
+        System.out.println("Amount must be positive with at most 2 decimal places.");
+        return;
+      }
+      body.put("amount", amount);
+    }
+    send("POST", "/api/v1/bill-inquiries", body.build(), null, true);
+  }
+
   private void agentMenu() {
     while (true) {
       printHeader("Agent");
@@ -871,7 +964,8 @@ public final class DelayedPayCli {
     if (customerMobileNumber == null) {
       return;
     }
-    BigDecimal amount = readAmount("Amount in EGP (min 5.00)", new BigDecimal("100.00"));
+    BigDecimal amount =
+        readAmount("Amount in EGP (min 5.00)", new BigDecimal("100.00"), new BigDecimal("5.00"));
     if (amount == null) {
       return;
     }
@@ -893,6 +987,8 @@ public final class DelayedPayCli {
   private void supportMenu() {
     while (true) {
       printHeader("Support");
+      System.out.println(
+          "Note: V3 seeds no SUPPORT user, so lookup returns 403 unless one exists.");
       System.out.println("1) Lookup payment by reference (defaults to last paymentReference)");
       System.out.println("0) Back");
       String choice = readLine("Support> ");
@@ -944,6 +1040,8 @@ public final class DelayedPayCli {
       System.out.println("8) Update biller");
       System.out.println("9) Disable biller");
       System.out.println("10) Enable biller");
+      System.out.println("11) Run settlement reconciliation");
+      System.out.println("12) Backend config (fee, limit, velocity)");
       System.out.println("0) Back");
       String choice = readLine("Admin> ");
       if (choice == null) {
@@ -966,7 +1064,7 @@ public final class DelayedPayCli {
           reverseLedgerEntry();
           break;
         case "6":
-          listBillers();
+          adminListBillers();
           break;
         case "7":
           createBiller();
@@ -980,12 +1078,18 @@ public final class DelayedPayCli {
         case "10":
           setBillerActive(true);
           break;
+        case "11":
+          runReconciliation();
+          break;
+        case "12":
+          adminConfigMenu();
+          break;
         case "0":
           return;
         case "":
           break;
         default:
-          System.out.println("Unknown option. Enter 0-10.");
+          System.out.println("Unknown option. Enter 0-12.");
           break;
       }
     }
@@ -1194,6 +1298,306 @@ public final class DelayedPayCli {
     return readRequired("X-Actor-Id (audit actor ID)");
   }
 
+  private void runReconciliation() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    printHeader("Run settlement reconciliation");
+    String billerCode = readRequired("Biller code (e.g. ELECTROCO)");
+    if (billerCode == null) {
+      return;
+    }
+    String dateInput = readOptional("Settlement date (YYYY-MM-DD)", LocalDate.now().toString());
+    if (dateInput == null) {
+      return;
+    }
+    if (!isValidLocalDate(dateInput)) {
+      System.out.println("Invalid settlement date: " + dateInput);
+      return;
+    }
+    String csvPath = readOptional("Settlement CSV file path (blank for inline single row)", "");
+    if (csvPath == null) {
+      return;
+    }
+    String csvContent;
+    if (csvPath.isBlank()) {
+      String paymentReference = readRequired("paymentReference");
+      if (paymentReference == null) {
+        return;
+      }
+      String billerReference = readRequired("billerReference");
+      if (billerReference == null) {
+        return;
+      }
+      BigDecimal amount = readDecimal("amount", null, 2);
+      if (amount == null) {
+        return;
+      }
+      if (amount.signum() <= 0) {
+        System.out.println("amount must be greater than zero.");
+        return;
+      }
+      String status =
+          readPattern(
+              "status (SETTLED or FAILED)",
+              Pattern.compile("SETTLED|FAILED", Pattern.CASE_INSENSITIVE),
+              "Status must be SETTLED or FAILED.",
+              "SETTLED");
+      if (status == null) {
+        return;
+      }
+      csvContent =
+          "paymentReference,billerReference,amount,status\n"
+              + paymentReference
+              + ","
+              + billerReference
+              + ","
+              + amount.toPlainString()
+              + ","
+              + status.toUpperCase(Locale.ROOT);
+    } else {
+      try {
+        csvContent = Files.readString(Path.of(csvPath), StandardCharsets.UTF_8);
+      } catch (InvalidPathException ex) {
+        System.out.println("Invalid CSV path: " + ex.getMessage());
+        return;
+      } catch (IOException ex) {
+        System.out.println("Could not read CSV file: " + ex.getMessage());
+        return;
+      }
+    }
+    JsonBody body =
+        new JsonBody()
+            .put("billerCode", billerCode.trim().toUpperCase(Locale.ROOT))
+            .put("settlementDate", dateInput)
+            .put("csvContent", csvContent);
+    send("POST", "/api/v1/admin/reconciliation/run", body.build(), null, true);
+  }
+
+  private void adminConfigMenu() {
+    while (true) {
+      printHeader("Backend config");
+      System.out.println("1) View fee config");
+      System.out.println("2) Update fee config");
+      System.out.println("3) View limit config");
+      System.out.println("4) Update limit config");
+      System.out.println("5) View velocity config");
+      System.out.println("6) Update velocity config");
+      System.out.println("0) Back");
+      String choice = readLine("Config> ");
+      if (choice == null) {
+        return;
+      }
+      switch (choice.trim()) {
+        case "1":
+          viewFeeConfig();
+          break;
+        case "2":
+          updateFeeConfig();
+          break;
+        case "3":
+          viewLimitConfig();
+          break;
+        case "4":
+          updateLimitConfig();
+          break;
+        case "5":
+          viewVelocityConfig();
+          break;
+        case "6":
+          updateVelocityConfig();
+          break;
+        case "0":
+          return;
+        case "":
+          break;
+        default:
+          System.out.println("Unknown option. Enter 0-6.");
+          break;
+      }
+    }
+  }
+
+  private void viewFeeConfig() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    send("GET", "/api/v1/admin/fee-config", null, null, true);
+  }
+
+  private void updateFeeConfig() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    printHeader("Update fee config");
+    BigDecimal fixedFee = readDecimal("fixedFee (EGP)", "2.50", 2);
+    if (fixedFee == null) {
+      return;
+    }
+    BigDecimal percentageRate =
+        readDecimal("percentageRate (fraction, e.g. 0.015 = 1.5%)", "0.015", -1);
+    if (percentageRate == null) {
+      return;
+    }
+    if (percentageRate.compareTo(BigDecimal.ONE) > 0) {
+      System.out.println("percentageRate must be between 0 and 1.");
+      return;
+    }
+    BigDecimal minPercentageFee = readDecimal("minPercentageFee (EGP)", "1.00", 2);
+    if (minPercentageFee == null) {
+      return;
+    }
+    BigDecimal tierThreshold = readDecimal("tierThreshold (EGP)", "200.00", 2);
+    if (tierThreshold == null) {
+      return;
+    }
+    BigDecimal lowTierFee = readDecimal("lowTierFee (EGP)", "2.00", 2);
+    if (lowTierFee == null) {
+      return;
+    }
+    BigDecimal highTierFee = readDecimal("highTierFee (EGP)", "4.00", 2);
+    if (highTierFee == null) {
+      return;
+    }
+    String promoBillerCode = readOptional("promoBillerCode (blank for none)", "");
+    if (promoBillerCode == null) {
+      return;
+    }
+    String promoStart = readOptional("promoStart (YYYY-MM-DD; blank for none)", "");
+    if (promoStart == null) {
+      return;
+    }
+    String promoEnd = readOptional("promoEnd (YYYY-MM-DD; blank for none)", "");
+    if (promoEnd == null) {
+      return;
+    }
+    if (!promoStart.isBlank() && !isValidLocalDate(promoStart)) {
+      System.out.println("Invalid promoStart: " + promoStart);
+      return;
+    }
+    if (!promoEnd.isBlank() && !isValidLocalDate(promoEnd)) {
+      System.out.println("Invalid promoEnd: " + promoEnd);
+      return;
+    }
+    boolean hasPromoCode = !promoBillerCode.isBlank();
+    if (hasPromoCode && (promoStart.isBlank() || promoEnd.isBlank())) {
+      System.out.println("promoStart and promoEnd are required when promoBillerCode is set.");
+      return;
+    }
+    if (!hasPromoCode && (!promoStart.isBlank() || !promoEnd.isBlank())) {
+      System.out.println("promoStart and promoEnd require promoBillerCode.");
+      return;
+    }
+    if (hasPromoCode && LocalDate.parse(promoEnd).isBefore(LocalDate.parse(promoStart))) {
+      System.out.println("promoEnd must not be before promoStart.");
+      return;
+    }
+    BigDecimal commissionRate =
+        readDecimal("commissionRate (fraction, e.g. 0.40 = 40%)", "0.40", -1);
+    if (commissionRate == null) {
+      return;
+    }
+    if (commissionRate.compareTo(BigDecimal.ONE) > 0) {
+      System.out.println("commissionRate must be between 0 and 1.");
+      return;
+    }
+    JsonBody body =
+        new JsonBody()
+            .put("fixedFee", fixedFee)
+            .put("percentageRate", percentageRate)
+            .put("minPercentageFee", minPercentageFee)
+            .put("tierThreshold", tierThreshold)
+            .put("lowTierFee", lowTierFee)
+            .put("highTierFee", highTierFee)
+            .put("promoBillerCode", emptyToNull(promoBillerCode))
+            .put("promoStart", emptyToNull(promoStart))
+            .put("promoEnd", emptyToNull(promoEnd))
+            .put("commissionRate", commissionRate);
+    send("PUT", "/api/v1/admin/fee-config", body.build(), null, true);
+  }
+
+  private void viewLimitConfig() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    send("GET", "/api/v1/admin/limit-config", null, null, true);
+  }
+
+  private void updateLimitConfig() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    printHeader("Update limit config");
+    BigDecimal minSinglePayment = readDecimal("minSinglePayment (EGP)", "5.00", 2);
+    if (minSinglePayment == null) {
+      return;
+    }
+    BigDecimal maxSinglePayment = readDecimal("maxSinglePayment (EGP)", "10000.00", 2);
+    if (maxSinglePayment == null) {
+      return;
+    }
+    BigDecimal basicDailyLimit = readDecimal("basicDailyLimit (EGP)", "5000.00", 2);
+    if (basicDailyLimit == null) {
+      return;
+    }
+    BigDecimal verifiedDailyLimit = readDecimal("verifiedDailyLimit (EGP)", "30000.00", 2);
+    if (verifiedDailyLimit == null) {
+      return;
+    }
+    BigDecimal terminalDailyLimit = readDecimal("terminalDailyLimit (EGP)", "30000.00", 2);
+    if (terminalDailyLimit == null) {
+      return;
+    }
+    if (maxSinglePayment.compareTo(minSinglePayment) < 0) {
+      System.out.println("maxSinglePayment must be greater than or equal to minSinglePayment.");
+      return;
+    }
+    if (verifiedDailyLimit.compareTo(basicDailyLimit) < 0) {
+      System.out.println("verifiedDailyLimit must be greater than or equal to basicDailyLimit.");
+      return;
+    }
+    JsonBody body =
+        new JsonBody()
+            .put("minSinglePayment", minSinglePayment)
+            .put("maxSinglePayment", maxSinglePayment)
+            .put("basicDailyLimit", basicDailyLimit)
+            .put("verifiedDailyLimit", verifiedDailyLimit)
+            .put("terminalDailyLimit", terminalDailyLimit);
+    send("PUT", "/api/v1/admin/limit-config", body.build(), null, true);
+  }
+
+  private void viewVelocityConfig() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    send("GET", "/api/v1/admin/velocity-config", null, null, true);
+  }
+
+  private void updateVelocityConfig() {
+    if (!ensureRole("ADMIN")) {
+      return;
+    }
+    printHeader("Update velocity config");
+    Integer maxAttempts = readInt("maxAttempts", 5, 1, Integer.MAX_VALUE);
+    if (maxAttempts == null) {
+      return;
+    }
+    Integer windowSeconds = readInt("windowSeconds", 60, 1, Integer.MAX_VALUE);
+    if (windowSeconds == null) {
+      return;
+    }
+    Integer blockMinutes = readInt("blockMinutes", 10, 1, Integer.MAX_VALUE);
+    if (blockMinutes == null) {
+      return;
+    }
+    JsonBody body =
+        new JsonBody()
+            .put("maxAttempts", maxAttempts.intValue())
+            .put("windowSeconds", windowSeconds.intValue())
+            .put("blockMinutes", blockMinutes.intValue());
+    send("PUT", "/api/v1/admin/velocity-config", body.build(), null, true);
+  }
+
   private void callbackMenu() {
     while (true) {
       printHeader("Demo / Callback helper");
@@ -1311,9 +1715,10 @@ public final class DelayedPayCli {
     System.out.println("Header:   " + WEBHOOK_SECRET_HEADER + " (required on this branch)");
     String envSecret = System.getenv("TOPUPNET_WEBHOOK_SECRET");
     if (webhookSecret != null && !webhookSecret.isBlank()) {
-      System.out.println("Secret:   <cached, hidden>");
+      System.out.println("Secret:   <cached in this session, hidden>");
     } else if (envSecret != null && !envSecret.isBlank()) {
-      System.out.println("Secret:   TOPUPNET_WEBHOOK_SECRET is set (not loaded yet)");
+      System.out.println(
+          "Secret:   TOPUPNET_WEBHOOK_SECRET is configured in the environment (used automatically)");
     } else {
       System.out.println(
           "Secret:   <not set; next callback will prompt with hint "
@@ -1345,23 +1750,27 @@ public final class DelayedPayCli {
     if (secret == null) {
       return;
     }
-    lastCallbackReference = reference;
-    lastCallbackStatus = status;
-    lastCallbackProviderTxId = emptyToNull(providerTxId);
-    lastCallbackReason = emptyToNull(reason);
-
+    String normalizedProviderTxId = emptyToNull(providerTxId);
+    String normalizedReason = emptyToNull(reason);
     JsonBody body =
         new JsonBody()
             .put("reference", reference)
             .put("status", status)
-            .put("providerTxId", lastCallbackProviderTxId)
-            .put("reason", lastCallbackReason);
-    send(
-        "POST",
-        "/api/v1/callbacks/topupnet",
-        body.build(),
-        Map.of(WEBHOOK_SECRET_HEADER, secret),
-        false);
+            .put("providerTxId", normalizedProviderTxId)
+            .put("reason", normalizedReason);
+    ApiResponse response =
+        send(
+            "POST",
+            "/api/v1/callbacks/topupnet",
+            body.build(),
+            Map.of(WEBHOOK_SECRET_HEADER, secret),
+            false);
+    if (response != null && response.ok()) {
+      lastCallbackReference = reference;
+      lastCallbackStatus = status;
+      lastCallbackProviderTxId = normalizedProviderTxId;
+      lastCallbackReason = normalizedReason;
+    }
   }
 
   private String getWebhookSecret() {
@@ -1401,7 +1810,7 @@ public final class DelayedPayCli {
 
   private void configMenu() {
     while (true) {
-      printHeader("Quick config");
+      printHeader("CLI settings");
       System.out.println("1) Change base URL");
       System.out.println("2) View active settings");
       System.out.println("0) Back");
@@ -1558,12 +1967,22 @@ public final class DelayedPayCli {
   private String readPattern(
       String prompt, Pattern pattern, String errorMessage, String defaultValue) {
     while (true) {
-      String input = readOptional(prompt, defaultValue);
+      String suffix =
+          (defaultValue == null || defaultValue.isEmpty()) ? "" : " [" + defaultValue + "]";
+      String input = readLine(prompt + suffix + ": ");
       if (input == null) {
         return null;
       }
-      if (pattern.matcher(input).matches()) {
-        return input;
+      String trimmed = input.trim();
+      if (trimmed.isEmpty()) {
+        if (defaultValue == null || defaultValue.isEmpty()) {
+          System.out.println("A value is required.");
+          continue;
+        }
+        trimmed = defaultValue;
+      }
+      if (pattern.matcher(trimmed).matches()) {
+        return trimmed;
       }
       System.out.println(errorMessage);
     }
@@ -1571,19 +1990,33 @@ public final class DelayedPayCli {
 
   private String readUuid(String prompt, String defaultValue) {
     while (true) {
-      String input = readOptional(prompt, defaultValue);
+      String suffix =
+          (defaultValue == null || defaultValue.isEmpty()) ? "" : " [" + defaultValue + "]";
+      String input = readLine(prompt + suffix + ": ");
       if (input == null) {
         return null;
       }
+      String trimmed = input.trim();
+      if (trimmed.isEmpty()) {
+        if (defaultValue == null || defaultValue.isEmpty()) {
+          System.out.println("A value is required.");
+          continue;
+        }
+        trimmed = defaultValue;
+      }
       try {
-        return UUID.fromString(input).toString();
+        return UUID.fromString(trimmed).toString();
       } catch (IllegalArgumentException ex) {
-        System.out.println("Invalid UUID: " + input);
+        System.out.println("Invalid UUID: " + trimmed);
       }
     }
   }
 
   private BigDecimal readAmount(String prompt, BigDecimal defaultValue) {
+    return readAmount(prompt, defaultValue, null);
+  }
+
+  private BigDecimal readAmount(String prompt, BigDecimal defaultValue, BigDecimal minimum) {
     while (true) {
       String input =
           readOptional(prompt, defaultValue == null ? null : defaultValue.toPlainString());
@@ -1596,13 +2029,50 @@ public final class DelayedPayCli {
           System.out.println("Amount must be greater than zero.");
           continue;
         }
-        if (amount.scale() > 2) {
+        if (amount.stripTrailingZeros().scale() > 2) {
           System.out.println("Amount must have at most 2 decimal places.");
+          continue;
+        }
+        if (minimum != null && amount.compareTo(minimum) < 0) {
+          System.out.println("Amount must be at least " + minimum.toPlainString() + ".");
           continue;
         }
         return amount;
       } catch (NumberFormatException ex) {
         System.out.println("Invalid amount: " + input);
+      }
+    }
+  }
+
+  private BigDecimal readDecimal(String prompt, String defaultValue, int maxScale) {
+    while (true) {
+      String suffix =
+          (defaultValue == null || defaultValue.isEmpty()) ? "" : " [" + defaultValue + "]";
+      String input = readLine(prompt + suffix + ": ");
+      if (input == null) {
+        return null;
+      }
+      String trimmed = input.trim();
+      if (trimmed.isEmpty()) {
+        if (defaultValue == null || defaultValue.isEmpty()) {
+          System.out.println("A value is required.");
+          continue;
+        }
+        trimmed = defaultValue;
+      }
+      try {
+        BigDecimal value = new BigDecimal(trimmed);
+        if (value.signum() < 0) {
+          System.out.println("Value must not be negative.");
+          continue;
+        }
+        if (maxScale >= 0 && value.stripTrailingZeros().scale() > maxScale) {
+          System.out.println("Value must have at most " + maxScale + " decimal places.");
+          continue;
+        }
+        return value;
+      } catch (NumberFormatException ex) {
+        System.out.println("Invalid number: " + trimmed);
       }
     }
   }
@@ -1621,23 +2091,42 @@ public final class DelayedPayCli {
     }
   }
 
-  private int readInt(String prompt, int defaultValue, int min, int max) {
+  private Integer readInt(String prompt, int defaultValue, int min, int max) {
     while (true) {
-      String input = readOptional(prompt, Integer.toString(defaultValue));
+      String input = readLine(prompt + " [" + defaultValue + "]: ");
       if (input == null) {
+        return null;
+      }
+      String trimmed = input.trim();
+      if (trimmed.isEmpty()) {
         return defaultValue;
       }
       try {
-        int value = Integer.parseInt(input);
+        int value = Integer.parseInt(trimmed);
         if (value < min || value > max) {
           System.out.println("Enter a value between " + min + " and " + max + ".");
           continue;
         }
         return value;
       } catch (NumberFormatException ex) {
-        System.out.println("Invalid number: " + input);
+        System.out.println("Invalid number: " + trimmed);
       }
     }
+  }
+
+  private String readPassword(String prompt) {
+    Console console = System.console();
+    if (console != null) {
+      char[] chars = console.readPassword("%s: ", prompt);
+      if (chars == null) {
+        return null;
+      }
+      String value = new String(chars);
+      Arrays.fill(chars, '\0');
+      return value;
+    }
+    System.out.println("(No console available; password input will be visible.)");
+    return readLine(prompt + ": ");
   }
 
   private String readRequired(String prompt) {
@@ -1726,7 +2215,7 @@ public final class DelayedPayCli {
         System.out.println("No active JWT. Log in first.");
         return null;
       }
-      builder.header("Authorization", "Bearer " + token);
+      builder.header("Authorization", valueOrDefault(tokenType, "Bearer") + " " + token);
     }
     if (headers != null) {
       for (Map.Entry<String, String> entry : headers.entrySet()) {
@@ -1995,6 +2484,23 @@ public final class DelayedPayCli {
     }
   }
 
+  private static boolean isValidLocalDate(String value) {
+    try {
+      LocalDate.parse(value);
+      return true;
+    } catch (DateTimeParseException ex) {
+      return false;
+    }
+  }
+
+  private static boolean isExpiredCardExpiry(String expiryMonthYear) {
+    int month = Integer.parseInt(expiryMonthYear.substring(0, 2));
+    int year = 2000 + Integer.parseInt(expiryMonthYear.substring(3, 5));
+    YearMonth cardExpiry = YearMonth.of(year, month);
+    YearMonth currentMonth = YearMonth.from(ZonedDateTime.now(ZoneId.of("Africa/Cairo")));
+    return cardExpiry.isBefore(currentMonth);
+  }
+
   private static long parseLong(String value, long fallback) {
     if (value == null || value.isBlank()) {
       return fallback;
@@ -2048,6 +2554,11 @@ public final class DelayedPayCli {
         return this;
       }
       append(key, value.toPlainString());
+      return this;
+    }
+
+    private JsonBody put(String key, int value) {
+      append(key, Integer.toString(value));
       return this;
     }
 
