@@ -63,3 +63,5 @@ replay_pid*
 # OS files
 .DS_Store
 Thumbs.db
+
+.last_good_tag
