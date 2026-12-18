@@ -2,6 +2,7 @@ package com.DelayedPay.DelayedPay.billercatalog.application;
 
 import com.DelayedPay.DelayedPay.billercatalog.domain.Biller;
 import com.DelayedPay.DelayedPay.billercatalog.domain.BillerCatalog;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -18,6 +19,11 @@ public class BillerAdminService {
   public BillerAdminService(BillerCatalog catalog, JdbcTemplate jdbcTemplate) {
     this.catalog = catalog;
     this.jdbcTemplate = jdbcTemplate;
+  }
+
+  @Transactional(readOnly = true)
+  public List<Biller> listAll() {
+    return catalog.getAllBillers();
   }
 
   @Transactional
