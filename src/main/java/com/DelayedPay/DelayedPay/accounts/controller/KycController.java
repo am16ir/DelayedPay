@@ -4,6 +4,13 @@ import com.DelayedPay.DelayedPay.accounts.domain.KycRequest;
 import com.DelayedPay.DelayedPay.accounts.domain.KycStatus;
 import com.DelayedPay.DelayedPay.accounts.service.KycService;
 import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
+import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -18,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
+@Tag(name = "KYC", description = "Customer KYC submission and admin review endpoints")
+@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
 public class KycController {
 
   private final KycService kycService;
@@ -28,8 +37,30 @@ public class KycController {
 
   @PostMapping("/kyc")
   @PreAuthorize("hasRole('CUSTOMER')")
+  @Operation(
+      summary = "Submit a KYC upgrade request",
+      description =
+          "Requires ROLE_CUSTOMER. Submits artifact metadata for review while the customer"
+              + " remains BASIC until an admin approves the request.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "201", description = "KYC request submitted for review"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Invalid request body or missing/invalid artifact references"),
+    @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Forbidden (non-CUSTOMER role or blocked customer)"),
+    @ApiResponse(responseCode = "404", description = "Customer, user, or wallet not found"),
+    @ApiResponse(
+        responseCode = "409",
+        description = "Customer is already VERIFIED or has a pending KYC request"),
+    @ApiResponse(
+        responseCode = "422",
+        description = "Daily rejected KYC attempt limit has been reached")
+  })
   public ResponseEntity<KycRequestResponse> submitKyc(
-      @AuthenticationPrincipal AuthenticatedPrincipal principal,
+      @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedPrincipal principal,
       @RequestBody SubmitKycRequest request) {
     if (request == null) {
       throw new IllegalArgumentException("Request body must not be null");
@@ -45,16 +76,56 @@ public class KycController {
 
   @PostMapping("/admin/kyc/{id}/approve")
   @PreAuthorize("hasRole('ADMIN')")
+  @Operation(
+      summary = "Approve a pending KYC request",
+      description =
+          "Requires ROLE_ADMIN. Approves a PENDING_REVIEW KYC request and upgrades the customer"
+              + " profile to VERIFIED. Admins cannot review their own request.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "KYC request approved"),
+    @ApiResponse(responseCode = "400", description = "Malformed KYC request path identifier"),
+    @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
+    @ApiResponse(
+        responseCode = "403",
+        description =
+            "Forbidden (non-ADMIN role, inactive/blocked admin, self-review, or blocked customer)"),
+    @ApiResponse(
+        responseCode = "404",
+        description = "KYC request, customer, user, or wallet not found"),
+    @ApiResponse(
+        responseCode = "409",
+        description = "KYC request is not PENDING_REVIEW or customer is already VERIFIED")
+  })
   public ResponseEntity<KycRequestResponse> approveKyc(
-      @AuthenticationPrincipal AuthenticatedPrincipal principal, @PathVariable("id") UUID id) {
+      @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedPrincipal principal,
+      @PathVariable("id") UUID id) {
     KycRequest approved = kycService.approveKyc(id, principal.userId());
     return ResponseEntity.ok(KycRequestResponse.from(approved));
   }
 
   @PostMapping("/admin/kyc/{id}/reject")
   @PreAuthorize("hasRole('ADMIN')")
+  @Operation(
+      summary = "Reject a pending KYC request",
+      description =
+          "Requires ROLE_ADMIN. Rejects a PENDING_REVIEW KYC request with a reason. Admins"
+              + " cannot review their own request.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "KYC request rejected"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Malformed path identifier, missing body, or invalid rejection reason"),
+    @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Forbidden (non-ADMIN role, inactive/blocked admin, or self-review)"),
+    @ApiResponse(
+        responseCode = "404",
+        description = "KYC request, customer, user, or wallet not found"),
+    @ApiResponse(responseCode = "409", description = "KYC request is not PENDING_REVIEW")
+  })
   public ResponseEntity<KycRequestResponse> rejectKyc(
-      @AuthenticationPrincipal AuthenticatedPrincipal principal,
+      @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedPrincipal principal,
       @PathVariable("id") UUID id,
       @RequestBody RejectKycRequest request) {
     if (request == null) {
