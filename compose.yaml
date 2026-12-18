@@ -44,6 +44,7 @@ services:
     command: ["--global-response-templating", "--verbose"]
 
   app:
+    image: delayedpay-app:${APP_IMAGE_TAG:-local}
     build: .
     container_name: delayedpay-app
     ports:

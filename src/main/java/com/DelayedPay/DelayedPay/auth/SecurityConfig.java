@@ -65,6 +65,8 @@ public class SecurityConfig {
                     "/swagger-ui/**",
                     "/swagger-ui.html")
                 .permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**")
+                .permitAll()
                 .requestMatchers("/api/v1/wallets/**")
                 .hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/top-ups/card")

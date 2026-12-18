@@ -51,5 +51,43 @@ jobs:
           DB_PASSWORD: delayedpay
         run: ./mvnw --batch-mode clean verify
 
-      - name: Verify Docker image build
-        run: docker build -t delayedpay-app:ci .
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco
+          if-no-files-found: warn
+
+  deploy-smoke-test:
+    name: Docker Compose Deploy, Health Check & Rollback
+    needs: build-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fix line endings & make scripts executable
+        run: |
+          sed -i 's/\r$//' scripts/*.sh
+          chmod +x scripts/*.sh
+
+      - name: Validate compose file
+        run: docker compose config --quiet
+
+      - name: Deploy and verify health check
+        run: ./scripts/deploy.sh "${GITHUB_SHA::7}"
+
+      - name: Verify rollback script
+        run: ./scripts/rollback.sh "${GITHUB_SHA::7}"
+
+      - name: Dump container status and logs on failure
+        if: failure()
+        run: |
+          docker compose ps || true
+          docker compose logs --tail=100 || true
+
+      - name: Cleanup containers and volumes
+        if: always()
+        run: docker compose down -v
