@@ -17,6 +17,7 @@ public class JdbcPaymentRetryStore implements PaymentRetryStore {
 
   public static final String TRIGGER_RETRY_SCHEDULER = "RETRY_SCHEDULER";
   public static final String TRIGGER_BILLER_TIMEOUT = "BILLER_TIMEOUT";
+  public static final String TRIGGER_RECONCILIATION = "RECONCILIATION";
 
   private static final String BASE_FIND_SQL =
       """
