@@ -21,15 +21,14 @@ public class FeeService {
   }
 
   public BigDecimal calculateFee(String billerCode, BigDecimal amount, LocalDate date) {
+    return calculateFeeBreakdown(billerCode, amount, date).fee();
+  }
+
+  public FeeCalculation calculateFeeBreakdown(
+      String billerCode, BigDecimal amount, LocalDate date) {
     FeeConfig config = configProvider.current();
-
-    if (billerCode.equals(config.promoBillerCode())) {
-      if (config.promoStart() != null && config.promoEnd() != null) {
-        if (!date.isBefore(config.promoStart()) && !date.isAfter(config.promoEnd())) {
-
-          return new BigDecimal("0.00");
-        }
-      }
+    if (isPromoActive(billerCode, config, date)) {
+      return new FeeCalculation(new BigDecimal("0.00"), true);
     }
 
     FeeStrategy strategy =
@@ -41,6 +40,20 @@ public class FeeService {
               new TieredFeeStrategy(
                   config.tierThreshold(), config.lowTierFee(), config.highTierFee());
         };
-    return strategy.calculateFee(amount);
+    return new FeeCalculation(strategy.calculateFee(amount), false);
+  }
+
+  public boolean isPromoActive(String billerCode, LocalDate date) {
+    return isPromoActive(billerCode, configProvider.current(), date);
+  }
+
+  private static boolean isPromoActive(String billerCode, FeeConfig config, LocalDate date) {
+    if (billerCode == null || !billerCode.equals(config.promoBillerCode())) {
+      return false;
+    }
+    if (config.promoStart() == null || config.promoEnd() == null) {
+      return false;
+    }
+    return !date.isBefore(config.promoStart()) && !date.isAfter(config.promoEnd());
   }
 }

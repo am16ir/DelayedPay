@@ -6,7 +6,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.DelayedPay.DelayedPay.audit.service.AuditLogger;
@@ -66,6 +68,33 @@ class SecurityConfigAuthorizationTest {
         .andExpect(status().isCreated());
 
     verify(billerAdminService).add(eq("admin-1"), any(Biller.class), eq("FIXED"));
+  }
+
+  @Test
+  void adminCanListAllBillersIncludingDisabledOnes() throws Exception {
+    when(billerAdminService.listAll())
+        .thenReturn(
+            List.of(
+                new Biller("ELECTROCO", "ElectroCo", "ELECTRICITY", "v1", true),
+                new Biller("AQUACO", "AquaCo", "WATER", "v1", false)));
+
+    mockMvc
+        .perform(get("/api/admin/billers").with(authentication(authenticationFor(Role.ADMIN))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(2))
+        .andExpect(jsonPath("$[1].code").value("AQUACO"))
+        .andExpect(jsonPath("$[1].active").value(false));
+  }
+
+  @Test
+  void customerAndAgentAreForbiddenFromListingAllBillers() throws Exception {
+    for (Role role : List.of(Role.CUSTOMER, Role.AGENT)) {
+      mockMvc
+          .perform(get("/api/admin/billers").with(authentication(authenticationFor(role))))
+          .andExpect(status().isForbidden());
+    }
+
+    verifyNoInteractions(billerAdminService);
   }
 
   @Test

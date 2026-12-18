@@ -7,13 +7,31 @@ public class BillerCatalog {
   private static final Set<String> FEE_TYPES = Set.of("FIXED", "PERCENTAGE", "TIERED");
 
   private final BillerRepository repository;
+  private final PromoBadgeProvider promoBadgeProvider;
 
   public BillerCatalog(BillerRepository repository) {
+    this(repository, billerCode -> false);
+  }
+
+  public BillerCatalog(BillerRepository repository, PromoBadgeProvider promoBadgeProvider) {
     this.repository = repository;
+    this.promoBadgeProvider = promoBadgeProvider;
   }
 
   public List<Biller> getActiveBillers() {
     return repository.findAll().stream().filter(Biller::active).toList();
+  }
+
+  public List<Biller> getAllBillers() {
+    return repository.findAll();
+  }
+
+  public List<BillerView> getActiveBillerCatalog() {
+    return getActiveBillers().stream().map(this::toView).toList();
+  }
+
+  public BillerView getBillerView(String code) {
+    return toView(getBiller(code));
   }
 
   public Biller getBiller(String code) {
@@ -61,6 +79,17 @@ public class BillerCatalog {
         new Biller(code, existing.name(), existing.category(), existing.apiVersion(), active);
     repository.update(updated);
     return updated;
+  }
+
+  private BillerView toView(Biller biller) {
+    return new BillerView(
+        biller.code(),
+        biller.name(),
+        biller.category(),
+        biller.apiVersion(),
+        biller.active(),
+        promoBadgeProvider.isPromoActive(biller.code()),
+        repository.findInputFields(biller.code()));
   }
 
   private Biller findExisting(String code) {

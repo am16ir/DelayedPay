@@ -15,6 +15,8 @@ class BillerCatalogTest {
   private static final Biller ELECTRO =
       new Biller("ELECTROCO", "ElectroCo", "ELECTRICITY", "v1", true);
   private static final Biller AQUA_OFF = new Biller("AQUACO", "AquaCo", "WATER", "v1", false);
+  private static final BillerInputField ELECTRO_FIELD =
+      new BillerInputField("meterNumber", "Meter number", "NUMBER", "^[0-9]{6,12}$", 6, 12, true);
 
   private InMemoryBillerRepository repository;
   private BillerCatalog catalog;
@@ -97,6 +99,37 @@ class BillerCatalogTest {
     assertEquals("AQUACO", catalog.getBiller("AQUACO").code());
   }
 
+  @Test
+  void adminListingIncludesDisabledBillers() {
+    assertEquals(List.of(ELECTRO, AQUA_OFF), catalog.getAllBillers());
+  }
+
+  @Test
+  void activeCatalogIncludesInputSchemaAndPromoBadge() {
+    BillerCatalog withPromo = new BillerCatalog(repository, code -> code.equals("ELECTROCO"));
+
+    List<BillerView> catalogViews = withPromo.getActiveBillerCatalog();
+
+    assertEquals(1, catalogViews.size());
+    BillerView view = catalogViews.get(0);
+    assertEquals("ELECTROCO", view.code());
+    assertEquals("ElectroCo", view.name());
+    assertEquals("ELECTRICITY", view.category());
+    assertEquals("v1", view.apiVersion());
+    assertTrue(view.active());
+    assertTrue(view.promoActive());
+    assertEquals(List.of(ELECTRO_FIELD), view.inputFields());
+
+    BillerView detail = withPromo.getBillerView("ELECTROCO");
+    assertEquals(view, detail);
+  }
+
+  @Test
+  void billerViewDoesNotExposeDisabledBillers() {
+    assertThrows(BillerDisabledException.class, () -> catalog.getBillerView("AQUACO"));
+    assertThrows(BillerNotFoundException.class, () -> catalog.getBillerView("NOPE"));
+  }
+
   private static class InMemoryBillerRepository implements BillerRepository {
     private final List<Biller> billers;
 
@@ -116,7 +149,7 @@ class BillerCatalogTest {
 
     @Override
     public List<BillerInputField> findInputFields(String code) {
-      return List.of();
+      return code.equals("ELECTROCO") ? List.of(ELECTRO_FIELD) : List.of();
     }
 
     @Override
