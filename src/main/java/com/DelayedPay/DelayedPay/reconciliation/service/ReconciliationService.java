@@ -21,10 +21,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-@Service
 public class ReconciliationService {
 
   private final PayLinkPaymentLookup paymentLookup;
