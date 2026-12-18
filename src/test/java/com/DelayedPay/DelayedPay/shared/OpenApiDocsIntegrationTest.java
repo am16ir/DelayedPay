@@ -146,8 +146,6 @@ class OpenApiDocsIntegrationTest {
         .andExpect(
             jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['401']").exists())
         .andExpect(
-            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['403']").exists())
-        .andExpect(
-            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['503']").exists());
+            jsonPath("$.paths['/api/v1/admin/reconciliation/run'].post.responses['403']").exists());
   }
 }

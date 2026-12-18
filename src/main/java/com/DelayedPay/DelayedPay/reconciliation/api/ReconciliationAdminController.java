@@ -12,8 +12,6 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,13 +29,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReconciliationAdminController {
 
   private final SettlementCsvParser settlementCsvParser;
-  private final ObjectProvider<ReconciliationService> reconciliationServiceProvider;
+  private final ReconciliationService reconciliationService;
 
   public ReconciliationAdminController(
-      SettlementCsvParser settlementCsvParser,
-      ObjectProvider<ReconciliationService> reconciliationServiceProvider) {
+      SettlementCsvParser settlementCsvParser, ReconciliationService reconciliationService) {
     this.settlementCsvParser = settlementCsvParser;
-    this.reconciliationServiceProvider = reconciliationServiceProvider;
+    this.reconciliationService = reconciliationService;
   }
 
   @PostMapping("/run")
@@ -57,10 +54,7 @@ public class ReconciliationAdminController {
         description =
             "Missing/invalid request body, biller code, settlement date, or settlement CSV"),
     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
-    @ApiResponse(responseCode = "403", description = "Forbidden (non-ADMIN role)"),
-    @ApiResponse(
-        responseCode = "503",
-        description = "Reconciliation service unavailable because PayLink payment lookup is absent")
+    @ApiResponse(responseCode = "403", description = "Forbidden (non-ADMIN role)")
   })
   public ResponseEntity<ReconciliationReport> run(
       @RequestBody(required = false) RunReconciliationRequest request) {
@@ -75,11 +69,6 @@ public class ReconciliationAdminController {
     }
 
     List<SettlementRecord> settlementRecords = settlementCsvParser.parse(request.csvContent());
-    ReconciliationService reconciliationService = reconciliationServiceProvider.getIfAvailable();
-    if (reconciliationService == null) {
-      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-    }
-
     return ResponseEntity.ok(
         reconciliationService.reconcile(
             request.billerCode(), request.settlementDate(), settlementRecords));
