@@ -53,6 +53,7 @@ services:
       DB_USERNAME: ${POSTGRES_USER:-delayedpay}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-delayedpay}
       ELECTROCO_BASE_URL: ${ELECTROCO_BASE_URL:-http://electroco-mock:8080}
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-dev-electroco-v2-secret}
       AQUACO_BASE_URL: ${AQUACO_BASE_URL:-http://aquaco-mock:8080}
       TOPUPNET_BASE_URL: ${TOPUPNET_BASE_URL:-http://topupnet-mock:8080}
       BILLER_TIMEOUT_MS: ${BILLER_TIMEOUT_MS:-10000}
