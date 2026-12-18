@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.DelayedPay.DelayedPay.shared.events.PaymentCompletedEvent;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +28,9 @@ class NotificationListenerIntegrationTest {
         acct = UUID.randomUUID(),
         biller = UUID.randomUUID(),
         tx = UUID.randomUUID();
-    String suffix = String.valueOf(System.nanoTime());
+    // Exactly 13 digits: nanoTime() can be shorter than 13 digits on some machines.
+    String suffix =
+        String.format(Locale.ROOT, "%013d", Math.floorMod(System.nanoTime(), 10_000_000_000_000L));
     String mobile = "01" + suffix.substring(suffix.length() - 9);
     String nid = "2" + suffix.substring(suffix.length() - 13);
 
