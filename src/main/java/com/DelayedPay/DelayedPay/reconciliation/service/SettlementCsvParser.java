@@ -8,7 +8,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.springframework.stereotype.Component;
 
+@Component
 public class SettlementCsvParser {
 
   private static final List<String> EXPECTED_HEADERS =
@@ -103,6 +105,11 @@ public class SettlementCsvParser {
     if (amount.compareTo(BigDecimal.ZERO) <= 0) {
       throw new InvalidSettlementFileException(
           "Amount must be greater than zero at line " + lineNumber + ": " + amountText);
+    }
+
+    if (amount.stripTrailingZeros().scale() > 2) {
+      throw new InvalidSettlementFileException(
+          "Amount must have at most 2 decimal places at line " + lineNumber + ": " + amountText);
     }
 
     String normalizedStatus = statusText.toUpperCase(Locale.ROOT);

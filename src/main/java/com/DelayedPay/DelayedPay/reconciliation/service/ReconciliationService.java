@@ -8,6 +8,7 @@ import com.DelayedPay.DelayedPay.reconciliation.domain.ReconciliationDiscrepancy
 import com.DelayedPay.DelayedPay.reconciliation.domain.ReconciliationReport;
 import com.DelayedPay.DelayedPay.reconciliation.domain.SettlementRecord;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -17,7 +18,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+@Service
 public class ReconciliationService {
 
   private final PayLinkPaymentLookup paymentLookup;
@@ -36,6 +40,7 @@ public class ReconciliationService {
     this.clock = clock;
   }
 
+  @Transactional
   public ReconciliationReport reconcile(
       String billerCode, LocalDate settlementDate, List<SettlementRecord> settlementRecords) {
     if (billerCode == null || billerCode.isBlank()) {
@@ -52,6 +57,9 @@ public class ReconciliationService {
     Map<String, SettlementRecord> settlementByRef = indexSettlementRecords(settlementRecords);
     List<PayLinkPaymentRecord> payLinkRecords =
         paymentLookup.findPaymentsForDate(normalizedBillerCode, settlementDate);
+    if (payLinkRecords == null) {
+      throw new IllegalStateException("PayLink payment lookup returned null");
+    }
 
     int matchedCount = 0;
     int resolvedCompletedCount = 0;
@@ -60,13 +68,21 @@ public class ReconciliationService {
     Set<String> seenSettlementRefs = new HashSet<>();
 
     for (PayLinkPaymentRecord payLink : payLinkRecords) {
-      SettlementRecord settlement = settlementByRef.get(payLink.paymentReference());
+      if (payLink == null
+          || payLink.paymentReference() == null
+          || payLink.paymentReference().isBlank()) {
+        throw new IllegalStateException(
+            "PayLink payment record paymentReference must not be blank");
+      }
+
+      String payLinkRef = payLink.paymentReference().trim();
+      SettlementRecord settlement = settlementByRef.get(payLinkRef);
 
       if (settlement == null) {
         if (payLink.state() == PaymentState.COMPLETED) {
           discrepancies.add(
               new ReconciliationDiscrepancy(
-                  payLink.paymentReference(),
+                  payLinkRef,
                   DiscrepancyType.MISSING_IN_SETTLEMENT,
                   payLink.state(),
                   payLink.amount(),
@@ -74,15 +90,15 @@ public class ReconciliationService {
                   null));
         } else if (payLink.state() == PaymentState.UNKNOWN) {
           unknownPaymentResolver.failFromSettlement(
-              payLink.paymentReference(), "Missing from settlement file for " + settlementDate);
+              payLinkRef, "Missing from settlement file for " + settlementDate);
           resolvedFailedCount++;
         }
         continue;
       }
 
-      seenSettlementRefs.add(payLink.paymentReference());
-      boolean isSettled = "SETTLED".equalsIgnoreCase(settlement.status());
-      boolean isFailedAtBiller = "FAILED".equalsIgnoreCase(settlement.status());
+      seenSettlementRefs.add(payLinkRef);
+      boolean isSettled = statusMatches(settlement.status(), "SETTLED");
+      boolean isFailedAtBiller = statusMatches(settlement.status(), "FAILED");
 
       if (payLink.state() == PaymentState.COMPLETED) {
         if (isSettled) {
@@ -91,24 +107,32 @@ public class ReconciliationService {
           } else {
             discrepancies.add(
                 new ReconciliationDiscrepancy(
-                    payLink.paymentReference(),
+                    payLinkRef,
                     DiscrepancyType.AMOUNT_MISMATCH,
                     payLink.state(),
                     payLink.amount(),
                     settlement.amount(),
                     settlement.billerReference()));
           }
+        } else if (isFailedAtBiller) {
+          discrepancies.add(
+              new ReconciliationDiscrepancy(
+                  payLinkRef,
+                  DiscrepancyType.FAILED_AT_BILLER_COMPLETED_AT_PAYLINK,
+                  payLink.state(),
+                  payLink.amount(),
+                  settlement.amount(),
+                  settlement.billerReference()));
         }
       } else if (payLink.state() == PaymentState.UNKNOWN) {
         if (isSettled) {
           if (amountsMatch(payLink.amount(), settlement.amount())) {
-            unknownPaymentResolver.confirmFromSettlement(
-                payLink.paymentReference(), settlement.billerReference());
+            unknownPaymentResolver.confirmFromSettlement(payLinkRef, settlement.billerReference());
             resolvedCompletedCount++;
           } else {
             discrepancies.add(
                 new ReconciliationDiscrepancy(
-                    payLink.paymentReference(),
+                    payLinkRef,
                     DiscrepancyType.AMOUNT_MISMATCH,
                     payLink.state(),
                     payLink.amount(),
@@ -117,14 +141,25 @@ public class ReconciliationService {
           }
         } else if (isFailedAtBiller) {
           unknownPaymentResolver.failFromSettlement(
-              payLink.paymentReference(), "Marked FAILED in settlement file for " + settlementDate);
+              payLinkRef, "Marked FAILED in settlement file for " + settlementDate);
           resolvedFailedCount++;
         }
-      } else if (isFailedOrRefunded(payLink.state()) && isSettled) {
+      } else if (isFailedOrRefundedOrRejected(payLink.state())) {
+        if (isSettled) {
+          discrepancies.add(
+              new ReconciliationDiscrepancy(
+                  payLinkRef,
+                  DiscrepancyType.SETTLED_AT_BILLER_FAILED_AT_PAYLINK,
+                  payLink.state(),
+                  payLink.amount(),
+                  settlement.amount(),
+                  settlement.billerReference()));
+        }
+      } else if (isSettled) {
         discrepancies.add(
             new ReconciliationDiscrepancy(
-                payLink.paymentReference(),
-                DiscrepancyType.SETTLED_AT_BILLER_FAILED_AT_PAYLINK,
+                payLinkRef,
+                DiscrepancyType.UNEXPECTED_PAYLINK_STATE,
                 payLink.state(),
                 payLink.amount(),
                 settlement.amount(),
@@ -132,12 +167,13 @@ public class ReconciliationService {
       }
     }
 
-    for (SettlementRecord settlement : settlementByRef.values()) {
-      if (!seenSettlementRefs.contains(settlement.paymentReference())
-          && "SETTLED".equalsIgnoreCase(settlement.status())) {
+    for (Map.Entry<String, SettlementRecord> entry : settlementByRef.entrySet()) {
+      SettlementRecord settlement = entry.getValue();
+      if (!seenSettlementRefs.contains(entry.getKey())
+          && statusMatches(settlement.status(), "SETTLED")) {
         discrepancies.add(
             new ReconciliationDiscrepancy(
-                settlement.paymentReference(),
+                entry.getKey(),
                 DiscrepancyType.MISSING_IN_PAYLINK,
                 null,
                 null,
@@ -146,26 +182,28 @@ public class ReconciliationService {
       }
     }
 
-    auditLogger.record(
-        "SYSTEM",
-        "RECONCILIATION",
-        "RECONCILIATION_RUN",
-        normalizedBillerCode + ":" + settlementDate,
-        null,
-        null,
-        "RECONCILIATION_COMPLETED",
-        "totalPayLink="
-            + payLinkRecords.size()
-            + ",totalSettlement="
-            + settlementRecords.size()
-            + ",matched="
-            + matchedCount
-            + ",resolvedCompleted="
-            + resolvedCompletedCount
-            + ",resolvedFailed="
-            + resolvedFailedCount
-            + ",discrepancies="
-            + discrepancies.size());
+    for (ReconciliationDiscrepancy d : discrepancies) {
+      auditLogger.record(
+          "SYSTEM",
+          "RECONCILIATION",
+          "BILL_PAYMENT",
+          d.paymentReference(),
+          null,
+          null,
+          d.type().name(),
+          "biller="
+              + normalizedBillerCode
+              + ",date="
+              + settlementDate
+              + ",payLinkState="
+              + d.payLinkState()
+              + ",payLinkAmount="
+              + formatAmount(d.payLinkAmount())
+              + ",settlementAmount="
+              + formatAmount(d.settlementAmount())
+              + ",billerReference="
+              + d.billerReference());
+    }
 
     return new ReconciliationReport(
         normalizedBillerCode,
@@ -196,13 +234,31 @@ public class ReconciliationService {
     return indexed;
   }
 
+  private boolean statusMatches(String status, String expected) {
+    return status != null && expected.equalsIgnoreCase(status.trim());
+  }
+
   private boolean amountsMatch(BigDecimal payLinkAmount, BigDecimal settlementAmount) {
     return payLinkAmount != null
         && settlementAmount != null
         && payLinkAmount.compareTo(settlementAmount) == 0;
   }
 
-  private boolean isFailedOrRefunded(PaymentState state) {
-    return state == PaymentState.FAILED || (state != null && "REFUNDED".equals(state.name()));
+  private boolean isFailedOrRefundedOrRejected(PaymentState state) {
+    if (state == null) {
+      return false;
+    }
+    String name = state.name();
+    return state == PaymentState.FAILED || "REFUNDED".equals(name) || "REJECTED".equals(name);
+  }
+
+  private String formatAmount(BigDecimal amount) {
+    if (amount == null) {
+      return "null";
+    }
+    BigDecimal normalized = amount.stripTrailingZeros();
+    return normalized.scale() <= 2
+        ? normalized.setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+        : normalized.toPlainString();
   }
 }
