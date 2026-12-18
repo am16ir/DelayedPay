@@ -9,6 +9,13 @@ import com.DelayedPay.DelayedPay.accounts.repository.WalletRepository;
 import com.DelayedPay.DelayedPay.accounts.service.WalletOperations;
 import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
 import com.DelayedPay.DelayedPay.shared.AccountNotFoundException;
+import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -26,6 +33,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/wallets")
 @PreAuthorize("hasRole('CUSTOMER')")
+@Tag(name = "Wallet", description = "Customer wallet balance and transaction history endpoints")
+@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
 public class WalletController {
 
   private final WalletRepository walletRepository;
@@ -37,8 +46,18 @@ public class WalletController {
   }
 
   @GetMapping("/me/balance")
+  @Operation(
+      summary = "Get my wallet balance",
+      description =
+          "Requires ROLE_CUSTOMER. Returns available and held balances for the caller's wallet.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Wallet balance returned"),
+    @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
+    @ApiResponse(responseCode = "403", description = "Forbidden (non-CUSTOMER role)"),
+    @ApiResponse(responseCode = "404", description = "Customer wallet not found")
+  })
   public ResponseEntity<WalletBalanceResponse> getMyBalance(
-      @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+      @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedPrincipal principal) {
     Wallet wallet = resolveCustomerWallet(principal.userId());
     WalletBalance balance = walletOperations.getBalance(wallet.getAccountId());
     return ResponseEntity.ok(
@@ -51,8 +70,24 @@ public class WalletController {
   }
 
   @GetMapping("/me/transactions")
+  @Operation(
+      summary = "List my wallet transactions",
+      description =
+          "Requires ROLE_CUSTOMER. Returns paginated transaction history with optional type and"
+              + " time-range filters.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Transaction page returned"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Invalid page, type, timestamp, or time range parameters"),
+    @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
+    @ApiResponse(responseCode = "403", description = "Forbidden (non-CUSTOMER role)"),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Customer wallet or financial account not found")
+  })
   public ResponseEntity<PagedTransactionsResponse> getMyTransactions(
-      @AuthenticationPrincipal AuthenticatedPrincipal principal,
+      @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedPrincipal principal,
       @RequestParam(required = false) TransactionType type,
       @RequestParam(required = false) Instant from,
       @RequestParam(required = false) Instant to,

@@ -56,6 +56,7 @@ services:
       ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-dev-electroco-v2-secret}
       AQUACO_BASE_URL: ${AQUACO_BASE_URL:-http://aquaco-mock:8080}
       TOPUPNET_BASE_URL: ${TOPUPNET_BASE_URL:-http://topupnet-mock:8080}
+      TOPUPNET_WEBHOOK_SECRET: ${TOPUPNET_WEBHOOK_SECRET:-dev-topupnet-webhook-secret}
       BILLER_TIMEOUT_MS: ${BILLER_TIMEOUT_MS:-10000}
     depends_on:
       db:
