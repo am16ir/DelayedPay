@@ -1,10 +1,11 @@
 package com.DelayedPay.DelayedPay.payment.service;
 
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
 import com.DelayedPay.DelayedPay.reconciliation.event.SettlementPaymentConfirmedEvent;
 import com.DelayedPay.DelayedPay.reconciliation.event.SettlementPaymentFailedEvent;
 import com.DelayedPay.DelayedPay.reconciliation.service.UnknownPaymentResolver;
-import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Component;
 
 @Component
 public class ReconciliationPaymentEventListener {
