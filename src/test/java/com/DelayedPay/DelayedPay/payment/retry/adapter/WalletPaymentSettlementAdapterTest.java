@@ -99,6 +99,55 @@ class WalletPaymentSettlementAdapterTest {
   }
 
   @Test
+  void settleCompleted_withExplicitActor_usesProvidedActorForCaptureAndCommission() {
+    WalletOperations walletOps = mock(WalletOperations.class);
+    CommissionPort commissionPort = mock(CommissionPort.class);
+    when(commissionPort.resolveCommission(new BigDecimal("10.00")))
+        .thenReturn(new BigDecimal("2.50"));
+    WalletPaymentSettlementAdapter adapter =
+        new WalletPaymentSettlementAdapter(walletOps, commissionPort);
+    PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
+
+    adapter.settleCompleted(payment, "SYSTEM", "RECONCILIATION");
+
+    verify(walletOps)
+        .captureHold(
+            eq(payment.transactionId()),
+            eq(new BigDecimal("100.00")),
+            eq(new BigDecimal("10.00")),
+            eq("SYSTEM"),
+            eq("RECONCILIATION"));
+    verify(walletOps)
+        .creditCommission(
+            eq(payment.accountId()),
+            eq(payment.transactionId()),
+            eq(new BigDecimal("2.50")),
+            eq("SYSTEM"),
+            eq("RECONCILIATION"));
+  }
+
+  @Test
+  void settleRefused_withExplicitActor_usesProvidedActor() {
+    WalletOperations walletOps = mock(WalletOperations.class);
+    CommissionPort commissionPort = mock(CommissionPort.class);
+    WalletPaymentSettlementAdapter adapter =
+        new WalletPaymentSettlementAdapter(walletOps, commissionPort);
+    PaymentRecord payment = payment("POS_TERMINAL", "100.00", "10.00");
+
+    adapter.settleRefused(
+        payment, "SETTLEMENT_FAILED", "failed during reconciliation", "SYSTEM", "RECONCILIATION");
+
+    verify(walletOps)
+        .releaseHold(
+            eq(payment.transactionId()),
+            eq("SETTLEMENT_FAILED"),
+            eq("failed during reconciliation"),
+            eq("SYSTEM"),
+            eq("RECONCILIATION"));
+    verifyNoInteractions(commissionPort);
+  }
+
+  @Test
   void settleRefused_releasesHoldWithoutCaptureOrCommission() {
     WalletOperations walletOps = mock(WalletOperations.class);
     CommissionPort commissionPort = mock(CommissionPort.class);

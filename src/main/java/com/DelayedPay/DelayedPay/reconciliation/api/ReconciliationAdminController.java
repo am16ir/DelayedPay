@@ -6,14 +6,13 @@ import com.DelayedPay.DelayedPay.reconciliation.service.ReconciliationService;
 import com.DelayedPay.DelayedPay.reconciliation.service.SettlementCsvParser;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 import java.util.List;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,13 +30,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReconciliationAdminController {
 
   private final SettlementCsvParser settlementCsvParser;
-  private final ObjectProvider<ReconciliationService> reconciliationServiceProvider;
+  private final ReconciliationService reconciliationService;
 
   public ReconciliationAdminController(
-      SettlementCsvParser settlementCsvParser,
-      ObjectProvider<ReconciliationService> reconciliationServiceProvider) {
+      SettlementCsvParser settlementCsvParser, ReconciliationService reconciliationService) {
     this.settlementCsvParser = settlementCsvParser;
-    this.reconciliationServiceProvider = reconciliationServiceProvider;
+    this.reconciliationService = reconciliationService;
   }
 
   @PostMapping("/run")
@@ -57,10 +55,7 @@ public class ReconciliationAdminController {
         description =
             "Missing/invalid request body, biller code, settlement date, or settlement CSV"),
     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
-    @ApiResponse(responseCode = "403", description = "Forbidden (non-ADMIN role)"),
-    @ApiResponse(
-        responseCode = "503",
-        description = "Reconciliation service unavailable because PayLink payment lookup is absent")
+    @ApiResponse(responseCode = "403", description = "Forbidden (non-ADMIN role)")
   })
   public ResponseEntity<ReconciliationReport> run(
       @RequestBody(required = false) RunReconciliationRequest request) {
@@ -75,16 +70,29 @@ public class ReconciliationAdminController {
     }
 
     List<SettlementRecord> settlementRecords = settlementCsvParser.parse(request.csvContent());
-    ReconciliationService reconciliationService = reconciliationServiceProvider.getIfAvailable();
-    if (reconciliationService == null) {
-      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
-    }
-
     return ResponseEntity.ok(
         reconciliationService.reconcile(
             request.billerCode(), request.settlementDate(), settlementRecords));
   }
 
   public record RunReconciliationRequest(
-      String billerCode, LocalDate settlementDate, String csvContent) {}
+      @Schema(
+              description = "Biller code to reconcile",
+              example = "ELECTROCO",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String billerCode,
+      @Schema(
+              description = "Settlement date to reconcile against PayLink payments",
+              example = "2026-12-18",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          LocalDate settlementDate,
+      @Schema(
+              description =
+                  "Settlement CSV content with header"
+                      + " paymentReference,billerReference,amount,status",
+              example =
+                  "paymentReference,billerReference,amount,status\n"
+                      + "PAY-1,BILL-1,250.00,SETTLED",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String csvContent) {}
 }

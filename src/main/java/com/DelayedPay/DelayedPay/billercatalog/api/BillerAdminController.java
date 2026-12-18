@@ -2,11 +2,10 @@ package com.DelayedPay.DelayedPay.billercatalog.api;
 
 import com.DelayedPay.DelayedPay.billercatalog.application.BillerAdminService;
 import com.DelayedPay.DelayedPay.billercatalog.domain.Biller;
-import com.DelayedPay.DelayedPay.billercatalog.domain.BillerAlreadyExistsException;
-import com.DelayedPay.DelayedPay.billercatalog.domain.BillerNotFoundException;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -14,7 +13,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,9 +33,48 @@ import org.springframework.web.bind.annotation.RestController;
 public class BillerAdminController {
 
   public record CreateBillerRequest(
-      String code, String name, String category, String apiVersion, String feeType) {}
+      @Schema(
+              description = "Unique biller code",
+              example = "ELECTROCO",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String code,
+      @Schema(
+              description = "Display name of the biller",
+              example = "ElectroCo",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String name,
+      @Schema(
+              description = "Biller category",
+              example = "ELECTRICITY",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String category,
+      @Schema(
+              description = "Biller adapter API version",
+              example = "v1",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String apiVersion,
+      @Schema(
+              description = "Fee model: FIXED, PERCENTAGE, or TIERED",
+              example = "FIXED",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String feeType) {}
 
-  public record EditBillerRequest(String name, String category, String apiVersion) {}
+  public record EditBillerRequest(
+      @Schema(
+              description = "Display name of the biller",
+              example = "ElectroCo",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String name,
+      @Schema(
+              description = "Biller category",
+              example = "ELECTRICITY",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String category,
+      @Schema(
+              description = "Biller adapter API version",
+              example = "v1",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String apiVersion) {}
 
   private final BillerAdminService service;
 
@@ -144,23 +181,5 @@ public class BillerAdminController {
           String actorId,
       @PathVariable String code) {
     return service.setActive(actorId, code.toUpperCase(), true);
-  }
-
-  @ExceptionHandler(BillerNotFoundException.class)
-  @ResponseStatus(HttpStatus.NOT_FOUND)
-  public String notFound(BillerNotFoundException e) {
-    return e.getMessage();
-  }
-
-  @ExceptionHandler(BillerAlreadyExistsException.class)
-  @ResponseStatus(HttpStatus.CONFLICT)
-  public String exists(BillerAlreadyExistsException e) {
-    return e.getMessage();
-  }
-
-  @ExceptionHandler(IllegalArgumentException.class)
-  @ResponseStatus(HttpStatus.BAD_REQUEST)
-  public String badRequest(IllegalArgumentException e) {
-    return e.getMessage();
   }
 }

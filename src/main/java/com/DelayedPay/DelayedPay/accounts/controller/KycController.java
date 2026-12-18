@@ -7,6 +7,7 @@ import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -136,9 +137,28 @@ public class KycController {
   }
 
   public record SubmitKycRequest(
-      String nationalIdFrontRef, String nationalIdBackRef, String liveSelfieRef) {}
+      @Schema(
+              description = "Reference to the national ID front image artifact",
+              example = "kyc/national-id-front.jpg",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String nationalIdFrontRef,
+      @Schema(
+              description = "Reference to the national ID back image artifact",
+              example = "kyc/national-id-back.jpg",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String nationalIdBackRef,
+      @Schema(
+              description = "Reference to the live selfie image artifact",
+              example = "kyc/live-selfie.jpg",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String liveSelfieRef) {}
 
-  public record RejectKycRequest(String rejectionReason) {}
+  public record RejectKycRequest(
+      @Schema(
+              description = "Rejection reason between 1 and 500 characters",
+              example = "Document image is unreadable",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String rejectionReason) {}
 
   public record KycRequestResponse(
       UUID kycRequestId,

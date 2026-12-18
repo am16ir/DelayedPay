@@ -6,6 +6,7 @@ import com.DelayedPay.DelayedPay.auth.AuthenticatedPrincipal;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -125,15 +126,51 @@ public class TopUpController {
   }
 
   public record CardTopUpRequest(
-      String idempotencyKey,
-      BigDecimal amount,
-      String cardNumber,
-      String expiryMonthYear,
-      String cvv) {}
+      @Schema(
+              description = "Client-generated idempotency key (at most 128 characters)",
+              example = "card-topup-001",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String idempotencyKey,
+      @Schema(
+              description = "Top-up amount in EGP; at least 5.00 and at most 2 decimal places",
+              example = "100.00",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          BigDecimal amount,
+      @Schema(
+              description = "16-digit simulated card number",
+              example = "4111111111111111",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String cardNumber,
+      @Schema(
+              description = "Card expiry in MM/YY format",
+              example = "12/30",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String expiryMonthYear,
+      @Schema(
+              description = "3-digit CVV",
+              example = "123",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String cvv) {}
 
   public record AgentCashTopUpRequest(
-      UUID posTerminalAccountId,
-      String customerMobileNumber,
-      String idempotencyKey,
-      BigDecimal amount) {}
+      @Schema(
+              description = "UUID of the agent's active POS terminal account",
+              example = "11111111-1111-1111-1111-111111111111",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          UUID posTerminalAccountId,
+      @Schema(
+              description = "11-digit mobile number of the customer receiving the top-up",
+              example = "01012345678",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String customerMobileNumber,
+      @Schema(
+              description = "Client-generated idempotency key (at most 128 characters)",
+              example = "agent-cash-001",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String idempotencyKey,
+      @Schema(
+              description = "Top-up amount in EGP; at least 5.00 and at most 2 decimal places",
+              example = "100.00",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          BigDecimal amount) {}
 }
