@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+
 
 @Service
 public class NotificationService {
@@ -20,7 +22,7 @@ public class NotificationService {
     this.notificationRepository = notificationRepository;
   }
 
-  @Transactional
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void createNotifications(UUID paymentTransactionId, NotificationEventType eventType) {
 
     Instant now = Instant.now();
