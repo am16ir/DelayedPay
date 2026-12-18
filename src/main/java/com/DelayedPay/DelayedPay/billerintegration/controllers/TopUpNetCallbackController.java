@@ -3,35 +3,79 @@ package com.DelayedPay.DelayedPay.billerintegration.controllers;
 import com.DelayedPay.DelayedPay.billerintegration.adapters.TopUpNetAdapter;
 import com.DelayedPay.DelayedPay.shared.dto.BillerCallbackPayload;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/callbacks")
+@Tag(name = "TopUpNet Callback", description = "Asynchronous TopUpNet webhook callback endpoint")
 public class TopUpNetCallbackController {
+
+  public static final String WEBHOOK_SECRET_HEADER = "X-TopUpNet-Webhook-Secret";
 
   private static final Logger log = LoggerFactory.getLogger(TopUpNetCallbackController.class);
 
   private final TopUpNetAdapter topUpNetAdapter;
   private final ObjectProvider<AsyncBillerCallbackHandler> callbackHandlerProvider;
+  private final String webhookSecret;
 
   public TopUpNetCallbackController(
       TopUpNetAdapter topUpNetAdapter,
-      ObjectProvider<AsyncBillerCallbackHandler> callbackHandlerProvider) {
+      ObjectProvider<AsyncBillerCallbackHandler> callbackHandlerProvider,
+      @Value("${paylink.billers.topupnet.webhook-secret:}") String webhookSecret) {
     this.topUpNetAdapter = topUpNetAdapter;
     this.callbackHandlerProvider = callbackHandlerProvider;
+    this.webhookSecret = webhookSecret;
   }
 
   @PostMapping("/topupnet")
-  public ResponseEntity<Void> receiveTopUpNetCallback(@RequestBody TopUpNetWebhookRequest body) {
+  @Operation(
+      summary = "Receive a TopUpNet asynchronous payment callback",
+      description =
+          "Authenticated by the X-TopUpNet-Webhook-Secret webhook header instead of a PayLink user"
+              + " JWT. Normalizes the biller callback status and resolves the payment through the"
+              + " registered AsyncBillerCallbackHandler.")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Callback accepted"),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Request body is null or reference/status is blank"),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Missing or invalid X-TopUpNet-Webhook-Secret header"),
+    @ApiResponse(
+        responseCode = "503",
+        description = "No AsyncBillerCallbackHandler bean is registered")
+  })
+  public ResponseEntity<Void> receiveTopUpNetCallback(
+      @Parameter(
+              description =
+                  "Shared webhook secret configured by paylink.billers.topupnet.webhook-secret"
+                      + " (TOPUPNET_WEBHOOK_SECRET)",
+              required = true)
+          @RequestHeader(value = WEBHOOK_SECRET_HEADER, required = false)
+          String providedWebhookSecret,
+      @RequestBody TopUpNetWebhookRequest body) {
+    if (!isValidWebhookSecret(providedWebhookSecret)) {
+      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
     if (body == null || isBlank(body.reference()) || isBlank(body.status())) {
       return ResponseEntity.badRequest().build();
     }
@@ -56,6 +100,15 @@ public class TopUpNetCallbackController {
 
     handler.onCallbackProcessed("TOPUPNET", payload, normalized);
     return ResponseEntity.ok().build();
+  }
+
+  private boolean isValidWebhookSecret(String providedSecret) {
+    if (webhookSecret == null || webhookSecret.isBlank() || providedSecret == null) {
+      return false;
+    }
+    return MessageDigest.isEqual(
+        providedSecret.getBytes(StandardCharsets.UTF_8),
+        webhookSecret.getBytes(StandardCharsets.UTF_8));
   }
 
   private boolean isBlank(String value) {
