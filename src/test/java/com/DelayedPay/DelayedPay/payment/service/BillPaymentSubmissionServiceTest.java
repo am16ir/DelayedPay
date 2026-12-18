@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -36,6 +37,7 @@ import com.DelayedPay.DelayedPay.payment.retry.port.PaymentSettlementPort;
 import com.DelayedPay.DelayedPay.payment.retry.service.BillerCallTimeoutGuard;
 import com.DelayedPay.DelayedPay.payment.retry.service.PaymentTimeoutHandler;
 import com.DelayedPay.DelayedPay.payment.service.BillPaymentSubmissionService.SubmitPaymentCommand;
+import com.DelayedPay.DelayedPay.shared.UnauthorizedOperationException;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentRequest;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 import com.DelayedPay.DelayedPay.shared.dto.PaymentCheckContext;
@@ -239,6 +241,78 @@ class BillPaymentSubmissionServiceTest {
 
     verifyNoInteractions(
         fixture.transactionRepository, fixture.walletOperations, fixture.billPaymentStore);
+  }
+
+  @Test
+  void normalizesBillerCodeBeforeLookupsAndBillerCall() {
+    Fixture fixture = new Fixture();
+    when(fixture.adapter.submit(any(BillerPaymentRequest.class)))
+        .thenReturn(new BillerPaymentResponse("COMPLETED", "BILLER-REF", null, null));
+    when(fixture.paymentRetryStore.findByReferenceForUpdate(anyString()))
+        .thenReturn(Optional.of(paymentRecord(PaymentState.SENT_TO_BILLER)));
+    SubmitPaymentCommand unnormalized =
+        new SubmitPaymentCommand("  electroco ", "METER-1", PRINCIPAL, null, "key-1");
+
+    var result =
+        fixture.service.submit(USER_ID, ACCOUNT_ID, Role.CUSTOMER, CUSTOMER_PHONE, unnormalized);
+
+    assertEquals(PaymentState.COMPLETED, result.state());
+    verify(fixture.billPaymentStore).findActiveBillerId(BILLER_CODE);
+    verify(fixture.feeService)
+        .calculateFee(eq(BILLER_CODE), any(BigDecimal.class), any(LocalDate.class));
+    verify(fixture.adapter).submit(argThat(request -> BILLER_CODE.equals(request.billerCode())));
+  }
+
+  @Test
+  void replayReturnsStoredResultBeforeNewPaymentPrerequisites() {
+    Fixture fixture = new Fixture();
+    Transaction existing =
+        new Transaction(
+            TRANSACTION_ID,
+            ACCOUNT_ID,
+            TransactionType.BILL_PAYMENT,
+            "key-1",
+            PRINCIPAL,
+            FEE,
+            TOTAL,
+            TransactionStatus.COMPLETED,
+            NOW);
+    when(fixture.transactionRepository.findByAccountIdAndIdempotencyKey(ACCOUNT_ID, "key-1"))
+        .thenReturn(Optional.of(existing));
+    when(fixture.billPaymentStore.findByTransactionId(TRANSACTION_ID))
+        .thenReturn(
+            Optional.of(new BillPaymentResult(PAYMENT_REFERENCE, "COMPLETED", "BILLER-REF", null)));
+
+    var result =
+        fixture.service.submit(
+            USER_ID, ACCOUNT_ID, Role.CUSTOMER, CUSTOMER_PHONE, command("key-1"));
+
+    assertTrue(result.idempotentReplay());
+    assertEquals(PaymentState.COMPLETED, result.state());
+    assertEquals(PAYMENT_REFERENCE, result.paymentReference());
+    verify(fixture.billPaymentStore, never()).findActiveBillerId(anyString());
+    verify(fixture.billPaymentStore, never()).paymentReferenceExists(anyString());
+    verifyNoInteractions(fixture.billerAdapterFactory, fixture.feeService);
+    verify(fixture.adapter, never()).submit(any(BillerPaymentRequest.class));
+  }
+
+  @Test
+  void agentPaymentRejectsInactiveOrForeignTerminalBeforeAnySideEffect() {
+    Fixture fixture = new Fixture();
+    when(fixture.billPaymentStore.isActiveAgentTerminal(USER_ID, ACCOUNT_ID)).thenReturn(false);
+    SubmitPaymentCommand agentCommand =
+        new SubmitPaymentCommand(BILLER_CODE, "METER-1", PRINCIPAL, CUSTOMER_PHONE, "key-1");
+
+    assertThrows(
+        UnauthorizedOperationException.class,
+        () ->
+            fixture.service.submit(USER_ID, ACCOUNT_ID, Role.AGENT, "AGT-CAIRO-01", agentCommand));
+
+    verify(fixture.billPaymentStore).isActiveAgentTerminal(USER_ID, ACCOUNT_ID);
+    verify(fixture.transactionRepository, never()).saveAndFlush(any(Transaction.class));
+    verifyNoInteractions(
+        fixture.walletOperations, fixture.feeService, fixture.billerAdapterFactory);
+    verify(fixture.adapter, never()).submit(any(BillerPaymentRequest.class));
   }
 
   private static SubmitPaymentCommand command(String idempotencyKey) {

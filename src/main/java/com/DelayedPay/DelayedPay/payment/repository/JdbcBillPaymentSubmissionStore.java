@@ -18,6 +18,10 @@ public class JdbcBillPaymentSubmissionStore {
   private static final String FIND_BILLER_SQL =
       "SELECT biller_id, is_active FROM billers WHERE code = ?";
 
+  private static final String ACTIVE_AGENT_TERMINAL_SQL =
+      "SELECT COUNT(*) FROM pos_terminals"
+          + " WHERE account_id = ? AND agent_id = ? AND is_active = TRUE";
+
   private static final String INSERT_BILL_PAYMENT_SQL =
       """
       INSERT INTO bill_payments
@@ -55,6 +59,13 @@ public class JdbcBillPaymentSubmissionStore {
       throw new BillerDisabledException(billerCode);
     }
     return biller.billerId();
+  }
+
+  public boolean isActiveAgentTerminal(UUID agentUserId, UUID accountId) {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            ACTIVE_AGENT_TERMINAL_SQL, Integer.class, accountId, agentUserId);
+    return count != null && count > 0;
   }
 
   public void insertBillPayment(

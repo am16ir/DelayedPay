@@ -22,6 +22,7 @@ import com.DelayedPay.DelayedPay.payment.retry.port.PaymentRetryStore.PaymentRec
 import com.DelayedPay.DelayedPay.payment.retry.port.PaymentSettlementPort;
 import com.DelayedPay.DelayedPay.payment.retry.service.BillerCallTimeoutGuard;
 import com.DelayedPay.DelayedPay.payment.retry.service.PaymentTimeoutHandler;
+import com.DelayedPay.DelayedPay.shared.UnauthorizedOperationException;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentRequest;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 import com.DelayedPay.DelayedPay.shared.dto.PaymentCheckContext;
@@ -34,6 +35,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -126,50 +128,44 @@ public class BillPaymentSubmissionService {
     Objects.requireNonNull(role, "role must not be null");
     validate(command);
 
-    String customerPhone = resolveCustomerPhone(role, actorIdentifier, command.customerPhone());
-    BillerAdapter adapter = billerAdapterFactory.getAdapter(command.billerCode());
-    UUID billerId = billPaymentStore.findActiveBillerId(command.billerCode());
-
+    String billerCode = normalizeBillerCode(command.billerCode());
     BigDecimal principal = normalizeAmount(command.amount());
-    BigDecimal fee = feeService.calculateFee(command.billerCode(), principal, LocalDate.now(clock));
-    BigDecimal total = principal.add(fee);
-    Instant now = clock.instant();
-    String paymentReference = newPaymentReference();
 
-    SubmitPaymentResult prepared =
+    PreparedPayment prepared =
         transactionOperations.execute(status ->
             preparePayment(
                 userId,
                 accountId,
+                role,
                 userId.toString(),
+                actorIdentifier,
                 command,
-                billerId,
-                paymentReference,
-                customerPhone,
-                principal,
-                fee,
-                total,
-                now));
+                billerCode,
+                principal));
     if (prepared == null) {
-      throw new IllegalStateException("Could not prepare payment " + paymentReference);
+      throw new IllegalStateException("Could not prepare payment");
     }
-    if (prepared.idempotentReplay() || prepared.state() != PaymentState.SENT_TO_BILLER) {
-      return prepared;
+    SubmitPaymentResult result = prepared.result();
+    if (result.idempotentReplay() || result.state() != PaymentState.SENT_TO_BILLER) {
+      return result;
     }
 
+    String paymentReference = result.paymentReference();
     BillerPaymentResponse response;
     try {
       response =
           billerCallTimeoutGuard.execute(
-              command.billerCode(),
+              billerCode,
               () ->
-                  adapter.submit(
-                      new BillerPaymentRequest(
-                          paymentReference,
-                          command.billerCode(),
-                          command.billRef(),
-                          principal,
-                          customerPhone)));
+                  prepared
+                      .adapter()
+                      .submit(
+                          new BillerPaymentRequest(
+                              paymentReference,
+                              billerCode,
+                              command.billRef(),
+                              principal,
+                              prepared.customerPhone())));
     } catch (RuntimeException ex) {
       log.error("Biller submit failed unexpectedly for payment {}", paymentReference, ex);
       paymentTimeoutHandler.handleTimeout(
@@ -178,14 +174,14 @@ public class BillPaymentSubmissionService {
     }
 
     if (response != null && "COMPLETED".equalsIgnoreCase(response.status())) {
-      SubmitPaymentResult result =
+      SubmitPaymentResult completed =
           transactionOperations.execute(status -> completeIfSent(paymentReference, response));
-      return result != null ? result : currentResult(paymentReference, false);
+      return completed != null ? completed : currentResult(paymentReference, false);
     }
     if (response != null && "FAILED".equalsIgnoreCase(response.status())) {
-      SubmitPaymentResult result =
+      SubmitPaymentResult refused =
           transactionOperations.execute(status -> refuseIfSent(paymentReference, response));
-      return result != null ? result : currentResult(paymentReference, false);
+      return refused != null ? refused : currentResult(paymentReference, false);
     }
     if (response != null && "SENT_TO_BILLER".equalsIgnoreCase(response.status())) {
       return currentResult(paymentReference, false);
@@ -195,25 +191,35 @@ public class BillPaymentSubmissionService {
     return currentResult(paymentReference, false);
   }
 
-  private SubmitPaymentResult preparePayment(
+  private PreparedPayment preparePayment(
       UUID userId,
       UUID accountId,
+      Role role,
       String actorId,
+      String actorIdentifier,
       SubmitPaymentCommand command,
-      UUID billerId,
-      String paymentReference,
-      String customerPhone,
-      BigDecimal principal,
-      BigDecimal fee,
-      BigDecimal total,
-      Instant now) {
+      String billerCode,
+      BigDecimal principal) {
     accountLockGuard.lockAccount(accountId);
 
     Optional<Transaction> existing =
         transactionRepository.findByAccountIdAndIdempotencyKey(accountId, command.idempotencyKey());
     if (existing.isPresent()) {
-      return replay(existing.get());
+      return new PreparedPayment(replay(existing.get()), null, null);
     }
+
+    String customerPhone = resolveCustomerPhone(role, actorIdentifier, command.customerPhone());
+    if (role == Role.AGENT && !billPaymentStore.isActiveAgentTerminal(userId, accountId)) {
+      throw new UnauthorizedOperationException(
+          "POS terminal is inactive or does not belong to this agent");
+    }
+
+    BillerAdapter adapter = billerAdapterFactory.getAdapter(billerCode);
+    UUID billerId = billPaymentStore.findActiveBillerId(billerCode);
+    BigDecimal fee = feeService.calculateFee(billerCode, principal, LocalDate.now(clock));
+    BigDecimal total = principal.add(fee);
+    Instant now = clock.instant();
+    String paymentReference = newPaymentReference();
 
     UUID transactionId = UUID.randomUUID();
     transactionRepository.saveAndFlush(
@@ -235,13 +241,16 @@ public class BillPaymentSubmissionService {
             new PaymentCheckContext(
                 userId.toString(), accountId.toString(), principal, command.idempotencyKey()));
     if (rejection.isPresent()) {
-      return reject(transactionId, paymentReference, rejection.get(), actorId, now);
+      return new PreparedPayment(
+          reject(transactionId, paymentReference, rejection.get(), actorId, now), null, null);
     }
 
     WalletBalance balance = walletOperations.getBalance(accountId);
     if (balance.availableBalance().compareTo(total) < 0) {
-      return reject(
-          transactionId, paymentReference, RejectReason.INSUFFICIENT_BALANCE, actorId, now);
+      return new PreparedPayment(
+          reject(transactionId, paymentReference, RejectReason.INSUFFICIENT_BALANCE, actorId, now),
+          null,
+          null);
     }
 
     walletOperations.holdFunds(accountId, transactionId, total, actorId, ACTOR_COMPONENT);
@@ -261,8 +270,12 @@ public class BillPaymentSubmissionService {
     paymentRetryStore.recordTransition(
         transactionId, held, sent, TRIGGER_SUBMISSION, "Submitted to biller", now);
 
-    return new SubmitPaymentResult(paymentReference, sent, null, null, false);
+    return new PreparedPayment(
+        new SubmitPaymentResult(paymentReference, sent, null, null, false), adapter, customerPhone);
   }
+
+  private record PreparedPayment(
+      SubmitPaymentResult result, BillerAdapter adapter, String customerPhone) {}
 
   private SubmitPaymentResult replay(Transaction transaction) {
     if (transaction.getTransactionType() != TransactionType.BILL_PAYMENT) {
@@ -509,6 +522,10 @@ public class BillPaymentSubmissionService {
 
   private static BigDecimal normalizeAmount(BigDecimal amount) {
     return amount.setScale(2, RoundingMode.UNNECESSARY);
+  }
+
+  private static String normalizeBillerCode(String billerCode) {
+    return billerCode.trim().toUpperCase(Locale.ROOT);
   }
 
   private static String resolveCustomerPhone(
