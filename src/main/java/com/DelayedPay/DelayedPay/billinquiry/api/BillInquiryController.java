@@ -13,6 +13,7 @@ import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -40,7 +41,23 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
 public class BillInquiryController {
 
-  public record BillInquiryRequest(String billerCode, String billRef, BigDecimal amount) {}
+  public record BillInquiryRequest(
+      @Schema(
+              description = "Biller code to inquire about",
+              example = "ELECTROCO",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String billerCode,
+      @Schema(
+              description = "Bill reference matching the biller's input schema",
+              example = "100123",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String billRef,
+      @Schema(
+              description =
+                  "Top-up amount in EGP for billers that do not support inquiry; omit for"
+                      + " standard billers",
+              example = "250.00")
+          BigDecimal amount) {}
 
   public record BillInquiryResponse(
       UUID inquiryId,
@@ -102,7 +119,10 @@ public class BillInquiryController {
     @ApiResponse(responseCode = "401", description = "Missing or invalid JWT"),
     @ApiResponse(responseCode = "403", description = "Forbidden (non-CUSTOMER/AGENT or blocked)"),
     @ApiResponse(responseCode = "404", description = "Biller not found or bill not found"),
-    @ApiResponse(responseCode = "409", description = "Biller disabled or bill not payable")
+    @ApiResponse(responseCode = "409", description = "Biller disabled or bill not payable"),
+    @ApiResponse(
+        responseCode = "503",
+        description = "Biller adapter is temporarily unavailable or returned no result")
   })
   public ResponseEntity<BillInquiryResponse> inquire(
       @Parameter(hidden = true) @AuthenticationPrincipal AuthenticatedPrincipal principal,
@@ -138,13 +158,6 @@ public class BillInquiryController {
   public ResponseEntity<ApiErrorResponse> handleBillNotPayable(
       BillNotPayableException ex, HttpServletRequest request) {
     return errorResponse(HttpStatus.CONFLICT, "BILL_NOT_PAYABLE", ex.getMessage(), request);
-  }
-
-  @ExceptionHandler(UnsupportedOperationException.class)
-  public ResponseEntity<ApiErrorResponse> handleUnsupported(
-      UnsupportedOperationException ex, HttpServletRequest request) {
-    return errorResponse(
-        HttpStatus.UNPROCESSABLE_ENTITY, "INQUIRY_NOT_SUPPORTED", ex.getMessage(), request);
   }
 
   private static ResponseEntity<ApiErrorResponse> errorResponse(

@@ -5,6 +5,7 @@ import com.DelayedPay.DelayedPay.shared.dto.BillerCallbackPayload;
 import com.DelayedPay.DelayedPay.shared.dto.BillerPaymentResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -116,5 +117,17 @@ public class TopUpNetCallbackController {
   }
 
   public record TopUpNetWebhookRequest(
-      String reference, String status, String providerTxId, String reason) {}
+      @Schema(
+              description = "PayLink payment reference",
+              example = "PAY-1",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String reference,
+      @Schema(
+              description = "Normalized biller callback status, such as success or failed",
+              example = "success",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String status,
+      @Schema(description = "Provider transaction ID", example = "TX-1") String providerTxId,
+      @Schema(description = "Optional failure reason", example = "Biller declined payment")
+          String reason) {}
 }

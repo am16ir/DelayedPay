@@ -83,7 +83,10 @@ class BillerControllerTest {
 
     mockMvc
         .perform(get("/api/billers/nope").with(authentication(authenticationFor(Role.CUSTOMER))))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.status").value(404))
+        .andExpect(jsonPath("$.error").value("BILLER_NOT_FOUND"))
+        .andExpect(jsonPath("$.path").value("/api/billers/nope"));
   }
 
   @Test
@@ -92,7 +95,10 @@ class BillerControllerTest {
 
     mockMvc
         .perform(get("/api/billers/AQUACO").with(authentication(authenticationFor(Role.CUSTOMER))))
-        .andExpect(status().isConflict());
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.status").value(409))
+        .andExpect(jsonPath("$.error").value("BILLER_DISABLED"))
+        .andExpect(jsonPath("$.path").value("/api/billers/AQUACO"));
   }
 
   @Test

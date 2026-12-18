@@ -21,6 +21,7 @@ import com.DelayedPay.DelayedPay.billerintegration.BillNotFoundException;
 import com.DelayedPay.DelayedPay.billinquiry.application.BillInquiryService;
 import com.DelayedPay.DelayedPay.billinquiry.domain.BillInquiryQuote;
 import com.DelayedPay.DelayedPay.billinquiry.domain.BillNotPayableException;
+import com.DelayedPay.DelayedPay.billinquiry.domain.BillerUnavailableException;
 import com.DelayedPay.DelayedPay.shared.ClockConfig;
 import com.DelayedPay.DelayedPay.shared.UnauthorizedOperationException;
 import java.math.BigDecimal;
@@ -189,6 +190,23 @@ class BillInquiryControllerTest {
                 .content("{\"billerCode\":\"ELECTROCO\",\"billRef\":\"abc\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("BAD_REQUEST"));
+  }
+
+  @Test
+  void mapsBillerUnavailableTo503() throws Exception {
+    when(billInquiryService.inquire(eq(USER_ID), eq("ELECTROCO"), eq("100123"), eq(null)))
+        .thenThrow(new BillerUnavailableException("ELECTROCO", null));
+
+    mockMvc
+        .perform(
+            post("/api/v1/bill-inquiries")
+                .with(authentication(authenticationFor(USER_ID, Role.CUSTOMER)))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"billerCode\":\"ELECTROCO\",\"billRef\":\"100123\"}"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.status").value(503))
+        .andExpect(jsonPath("$.error").value("BILLER_UNAVAILABLE"))
+        .andExpect(jsonPath("$.path").value("/api/v1/bill-inquiries"));
   }
 
   @Test

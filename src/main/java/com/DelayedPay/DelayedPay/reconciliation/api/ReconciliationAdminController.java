@@ -6,6 +6,7 @@ import com.DelayedPay.DelayedPay.reconciliation.service.ReconciliationService;
 import com.DelayedPay.DelayedPay.reconciliation.service.SettlementCsvParser;
 import com.DelayedPay.DelayedPay.shared.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -75,5 +76,23 @@ public class ReconciliationAdminController {
   }
 
   public record RunReconciliationRequest(
-      String billerCode, LocalDate settlementDate, String csvContent) {}
+      @Schema(
+              description = "Biller code to reconcile",
+              example = "ELECTROCO",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String billerCode,
+      @Schema(
+              description = "Settlement date to reconcile against PayLink payments",
+              example = "2026-12-18",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          LocalDate settlementDate,
+      @Schema(
+              description =
+                  "Settlement CSV content with header"
+                      + " paymentReference,billerReference,amount,status",
+              example =
+                  "paymentReference,billerReference,amount,status\n"
+                      + "PAY-1,BILL-1,250.00,SETTLED",
+              requiredMode = Schema.RequiredMode.REQUIRED)
+          String csvContent) {}
 }
