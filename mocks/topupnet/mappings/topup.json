@@ -53,7 +53,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "uniform",
@@ -95,7 +96,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "uniform",
@@ -111,7 +113,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "uniform",
@@ -153,7 +156,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "fixed",
@@ -194,7 +198,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "fixed",
@@ -209,7 +214,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "fixed",
@@ -250,7 +256,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "fixed",
@@ -286,7 +293,8 @@
             "method": "POST",
             "url": "{{#if (jsonPath originalRequest.body '$.callbackUrl')}}{{jsonPath originalRequest.body '$.callbackUrl'}}{{else}}http://app:8080/api/v1/callbacks/topupnet{{/if}}",
             "headers": {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "X-TopUpNet-Webhook-Secret": "dev-topupnet-webhook-secret"
             },
             "delay": {
               "type": "uniform",

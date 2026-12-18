@@ -1,4 +1,4 @@
-package com.DelayedPay.DelayedPay.fraud;
+package com.DelayedPay.DelayedPay.fraud.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

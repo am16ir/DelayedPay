@@ -56,6 +56,8 @@ public class SecurityConfig {
         .authorizeHttpRequests(auth ->
             auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login")
                 .permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/callbacks/topupnet")
+                .permitAll()
                 .requestMatchers(
                     "/v3/api-docs",
                     "/v3/api-docs/**",
@@ -71,7 +73,7 @@ public class SecurityConfig {
                 .hasRole("AGENT")
                 .requestMatchers(HttpMethod.POST, "/api/v1/kyc")
                 .hasRole("CUSTOMER")
-                .requestMatchers("/api/v1/admin/**")
+                .requestMatchers("/api/v1/admin/**", "/api/admin/billers/**")
                 .hasRole("ADMIN")
                 .anyRequest()
                 .authenticated())
