@@ -4,7 +4,11 @@
       "priority": 1,
       "request": {
         "method": "GET",
-        "urlPathPattern": "/api/v1/bills/INVALID-.*"
+        "urlPathPattern": "/api/v2/bills/INVALID-.*",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        }
       },
       "response": {
         "status": 404,
@@ -13,8 +17,8 @@
           "Content-Type": "application/json"
         },
         "jsonBody": {
-          "errorCode": "METER_NOT_FOUND",
-          "message": "No electricity meter found with the provided number"
+          "code": "METER_NOT_FOUND",
+          "detail": "No electricity meter found with the provided number"
         }
       }
     },
@@ -22,7 +26,11 @@
       "priority": 1,
       "request": {
         "method": "GET",
-        "urlPathPattern": "/api/v1/bills/DELAY-.*"
+        "urlPathPattern": "/api/v2/bills/DELAY-.*",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        }
       },
       "response": {
         "status": 200,
@@ -31,9 +39,9 @@
           "Content-Type": "application/json"
         },
         "jsonBody": {
-          "meterNumber": "{{request.pathSegments.[3]}}",
-          "amount": 350.00,
-          "status": "UNPAID"
+          "meter_id": "{{request.pathSegments.[3]}}",
+          "amount_piasters": 35000,
+          "bill_state": "OPEN"
         }
       }
     },
@@ -41,7 +49,11 @@
       "priority": 2,
       "request": {
         "method": "GET",
-        "urlPathPattern": "/api/v1/bills/BILL-[0-9]+-[A-Za-z0-9-]+"
+        "urlPathPattern": "/api/v2/bills/BILL-[0-9]+-[A-Za-z0-9-]+",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        }
       },
       "response": {
         "status": 200,
@@ -49,14 +61,18 @@
         "headers": {
           "Content-Type": "application/json"
         },
-        "body": "{\"meterNumber\":\"{{request.pathSegments.[3]}}\",\"amount\":{{regexExtract request.pathSegments.[3] '(?<=BILL-)[0-9]+'}}.00,\"status\":\"UNPAID\"}"
+        "body": "{\"meter_id\":\"{{request.pathSegments.[3]}}\",\"amount_piasters\":{{regexExtract request.pathSegments.[3] '(?<=BILL-)[0-9]+'}}00,\"bill_state\":\"OPEN\"}"
       }
     },
     {
       "priority": 5,
       "request": {
         "method": "GET",
-        "urlPathPattern": "/api/v1/bills/[A-Za-z0-9-]+"
+        "urlPathPattern": "/api/v2/bills/[A-Za-z0-9-]+",
+        "headers": {
+          "X-ElectroCo-Timestamp": { "matches": "^[0-9]+$" },
+          "X-ElectroCo-Signature": { "matches": "^[0-9a-f]{64}$" }
+        }
       },
       "response": {
         "status": 200,
@@ -65,9 +81,9 @@
           "Content-Type": "application/json"
         },
         "jsonBody": {
-          "meterNumber": "{{request.pathSegments.[3]}}",
-          "amount": 350.00,
-          "status": "UNPAID"
+          "meter_id": "{{request.pathSegments.[3]}}",
+          "amount_piasters": 35000,
+          "bill_state": "OPEN"
         }
       }
     }
